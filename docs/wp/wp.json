@@ -44,6 +44,7 @@
         "worker-configuration.d.ts",
         ".dev.vars.example",
         ".gitignore",
+        ".gitattributes",
         "README.md",
         "CLAUDE.md",
         "AGENTS.md",
