@@ -1,0 +1,83 @@
+/**
+ * MCP 서버 (소유: I1). 도구 10개를 등록하고, 입력 검사·오류 변환·로그를 한곳에서 한다.
+ * 명세: docs/wp/I1.md
+ */
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpAgent } from 'agents/mcp';
+import type { AuthProps } from './auth';
+import {
+  NotImplementedError,
+  ToolFailure,
+  notImplementedResult,
+  type Deps,
+  type ToolDef,
+  type ToolErrorCode,
+  type ToolResult,
+} from './contracts';
+import { createDeps } from './deps';
+import { TOOL_DESCRIPTIONS } from './tool-descriptions';
+import { TOOLS } from './tools';
+
+/** S1이 준비되기 전에도 쓸 수 있는 고정 오류 문장 (D-21) */
+const ERROR_SPEAK: Record<ToolErrorCode, string> = {
+  E_NOT_IMPLEMENTED: '이 기능은 아직 준비 중이에요.',
+  E_INVALID_INPUT: '요청을 이해하지 못했어요. 다시 말씀해 주세요.',
+  E_TOKEN_NOT_FOUND: '확인할 일정을 찾지 못했어요. 처음부터 다시 말씀해 주세요.',
+  E_TOKEN_EXPIRED: '확인 시간이 지났어요. 다시 말씀해 주세요.',
+  E_TOKEN_TAMPERED: '확인한 내용과 달라서 등록하지 않았어요. 다시 말씀해 주세요.',
+  E_CALENDAR: '캘린더에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.',
+  E_AUTH: '캘린더 연결이 끊겼어요. 커넥터를 다시 연결해 주세요.',
+  E_NOTHING_TO_UNDO: '되돌릴 일이 없어요.',
+  E_INTERNAL: '문제가 생겨서 처리하지 못했어요.',
+};
+
+export async function runTool(tool: ToolDef, rawInput: unknown, deps: Deps): Promise<ToolResult> {
+  const started = performance.now();
+  let result: ToolResult;
+  const parsed = tool.schema.safeParse(rawInput ?? {});
+  if (!parsed.success) {
+    result = {
+      status: 'error',
+      speak: ERROR_SPEAK.E_INVALID_INPUT,
+      data: { error_code: 'E_INVALID_INPUT', detail: parsed.error.issues.map((i) => i.message) },
+    };
+  } else {
+    try {
+      result = await tool.handler(parsed.data, deps);
+    } catch (err) {
+      if (err instanceof NotImplementedError) result = notImplementedResult(err.wp);
+      else if (err instanceof ToolFailure)
+        result = { status: 'error', speak: ERROR_SPEAK[err.code], data: { error_code: err.code } };
+      else result = { status: 'error', speak: ERROR_SPEAK.E_INTERNAL, data: { error_code: 'E_INTERNAL' } };
+    }
+  }
+  deps.log({
+    tool: tool.name,
+    status: result.status,
+    codes: (result.issues ?? []).map((i) => i.code),
+    ms: Math.round(performance.now() - started),
+    ...(result.data?.error_code ? { error_code: result.data.error_code } : {}),
+  });
+  return result;
+}
+
+export class VoiceCalendarMCP extends McpAgent<Env, unknown, AuthProps> {
+  server = new McpServer({ name: 'voice-calendar', version: '0.1.0' });
+
+  async init(): Promise<void> {
+    for (const tool of TOOLS) {
+      this.server.registerTool(
+        tool.name,
+        {
+          description: TOOL_DESCRIPTIONS[tool.name],
+          inputSchema: tool.schema as never,
+          annotations: tool.annotations,
+        },
+        (async (input: unknown) => {
+          const result = await runTool(tool, input, createDeps(this.env, this.props));
+          return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+        }) as never,
+      );
+    }
+  }
+}

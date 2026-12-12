@@ -1,0 +1,49 @@
+// voice-calendar MCP 서버 Worker 설정 (소유: C0. 바인딩 이름은 계약이므로 바꾸지 않는다)
+// KV id는 H0가 `wrangler kv namespace create`로 만든 값으로 바꾼다. 로컬 `npm run dev`는 이 값 그대로 동작한다.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "voice-calendar-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [{ "name": "MCP_OBJECT", "class_name": "VoiceCalendarMCP" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VoiceCalendarMCP"] }],
+  "kv_namespaces": [
+    { "binding": "OAUTH_KV", "id": "00000000000000000000000000000001" },
+    { "binding": "KV", "id": "00000000000000000000000000000002" }
+  ],
+  // 비밀 값(GOOGLE_CLIENT_ID 등)은 vars에 넣지 않는다. .dev.vars(로컬) 또는 `wrangler secret put`(배포)으로 넣는다.
+  "vars": {
+    "AUTH_MODE": "none",
+    "EVAL_MODE": "0"
+  },
+  "observability": { "enabled": true },
+  "env": {
+    // 운영: OAuth 필수, 평가 모드 꺼짐
+    "production": {
+      "name": "voice-calendar-mcp",
+      "vars": { "AUTH_MODE": "oauth", "EVAL_MODE": "0" },
+      "durable_objects": {
+        "bindings": [{ "name": "MCP_OBJECT", "class_name": "VoiceCalendarMCP" }]
+      },
+      "kv_namespaces": [
+        { "binding": "OAUTH_KV", "id": "00000000000000000000000000000001" },
+        { "binding": "KV", "id": "00000000000000000000000000000002" }
+      ]
+    },
+    // 평가: 테스트 캘린더 전용 배포. now·이동 시간을 고정할 수 있다 (docs/decisions.md D-19)
+    "eval": {
+      "name": "voice-calendar-mcp-eval",
+      "vars": { "AUTH_MODE": "oauth", "EVAL_MODE": "1" },
+      "durable_objects": {
+        "bindings": [{ "name": "MCP_OBJECT", "class_name": "VoiceCalendarMCP" }]
+      },
+      "kv_namespaces": [
+        { "binding": "OAUTH_KV", "id": "00000000000000000000000000000003" },
+        { "binding": "KV", "id": "00000000000000000000000000000004" }
+      ]
+    }
+  }
+}

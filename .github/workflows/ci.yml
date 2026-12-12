@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 타입 검사
+        run: npm run typecheck
+      - name: 린트(모듈 경계 포함)
+        run: npm run lint
+      - name: 테스트
+        run: npm test
+      - name: 평가 CSV 형식
+        run: npm run eval:validate
+      - name: Worker 빌드
+        run: npm run build
+        env:
+          CI: 'true'
+          WRANGLER_SEND_METRICS: 'false'
+      - name: 소유권 검사(wp/* 브랜치 PR)
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-ownership.mjs --base origin/${{ github.base_ref }}

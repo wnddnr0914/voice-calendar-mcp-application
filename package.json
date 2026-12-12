@@ -1,0 +1,55 @@
+{
+  "name": "voice-calendar-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude 음성 모드용 한국어 일정 비서 원격 MCP 서버 (Google 캘린더)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "wrangler dev --env=",
+    "build": "wrangler deploy --dry-run --outdir dist --env=",
+    "deploy": "wrangler deploy --env production",
+    "deploy:eval": "wrangler deploy --env eval",
+    "types": "wrangler types --include-runtime=false",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "check": "npm run typecheck && npm run lint && npm test",
+    "check:ownership": "node scripts/check-ownership.mjs",
+    "wp:list": "node scripts/wp.mjs list",
+    "wp:show": "node scripts/wp.mjs show",
+    "wp:ready": "node scripts/wp.mjs ready",
+    "issues:create": "node scripts/create-issues.mjs",
+    "eval": "tsx eval/run.ts",
+    "eval:validate": "node scripts/validate-eval.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.2",
+    "@date-fns/tz": "^1.5.0",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "^0.36.0",
+    "date-fns": "^4.4.0",
+    "korean-lunar-calendar": "^0.4.0",
+    "rrule": "^2.8.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "csv-parse": "^7.0.3",
+    "eslint": "^10.17.0",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
+  }
+}

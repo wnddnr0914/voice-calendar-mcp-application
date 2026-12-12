@@ -1,0 +1,809 @@
+{
+  "$comment": "작업 단위(WP) 목록. scripts/wp.mjs, scripts/check-ownership.mjs, scripts/create-issues.mjs가 읽는다. status는 관리자만 바꾼다(D-41). owns는 그 WP만 수정할 수 있는 경로(glob: *는 한 단계, **는 여러 단계).",
+  "version": 1,
+  "waves": [
+    {
+      "id": 0,
+      "name": "기반"
+    },
+    {
+      "id": 1,
+      "name": "독립 모듈"
+    },
+    {
+      "id": 2,
+      "name": "조립"
+    },
+    {
+      "id": 3,
+      "name": "통합"
+    },
+    {
+      "id": 4,
+      "name": "평가"
+    }
+  ],
+  "packages": [
+    {
+      "id": "C0",
+      "wave": 0,
+      "assignee": "ai",
+      "size": "M",
+      "status": "done",
+      "title": "저장소 골격과 공통 계약",
+      "summary": "설정 파일, contracts/, 도구 입력 스키마, 검증 실행기, 모든 모듈 스텁, 작업 관리 스크립트와 문서",
+      "deps": [],
+      "gate": null,
+      "owns": [
+        "package.json",
+        "package-lock.json",
+        "tsconfig.json",
+        "vitest.config.ts",
+        "eslint.config.mjs",
+        "wrangler.jsonc",
+        "worker-configuration.d.ts",
+        ".dev.vars.example",
+        ".gitignore",
+        "README.md",
+        "CLAUDE.md",
+        "AGENTS.md",
+        "src/contracts/**",
+        "src/env.ts",
+        "src/validate/index.ts",
+        "src/tools/index.ts",
+        "test/contracts/**",
+        "scripts/wp.mjs",
+        "scripts/check-ownership.mjs",
+        "scripts/create-issues.mjs",
+        "scripts/lib/**",
+        ".github/**",
+        "docs/PRD.md",
+        "docs/decisions.md",
+        "docs/setup.md",
+        "docs/wp/**",
+        "scripts/validate-eval.mjs"
+      ]
+    },
+    {
+      "id": "X0",
+      "wave": 0,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "0주차 확인용 ping 서버",
+      "summary": "도구 ping 하나만 있는 원격 MCP 서버와 말버릇 테스트 Skill. 음성 모드에서 커스텀 도구·Skill이 동작하는지 사람이 확인하는 데 쓴다",
+      "deps": [],
+      "gate": null,
+      "owns": [
+        "spike/ping/**"
+      ]
+    },
+    {
+      "id": "H0",
+      "wave": 0,
+      "assignee": "human",
+      "size": "M",
+      "status": "todo",
+      "title": "사람 작업: 키 발급과 0주차 확인",
+      "summary": "Google OAuth 클라이언트, 테스트 캘린더, 카카오·공공데이터 키, Cloudflare KV 생성, X0로 음성 모드 확인 6개",
+      "deps": [
+        "X0"
+      ],
+      "gate": "음성 호출 확인",
+      "owns": [
+        "docs/week0-results.md"
+      ]
+    },
+    {
+      "id": "P1",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "해석기: 정규화기(수사 변환·정정)",
+      "summary": "고유어·한자어 수사를 숫자로 바꾸고 말 정정을 적용한다",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/parse/normalize.ts",
+        "test/parse/normalize.test.ts"
+      ]
+    },
+    {
+      "id": "P2",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "해석기: 시각 추출기",
+      "summary": "3시 반, 오후 2시 10분, 정오, 시간대 단어, 오전·오후 추정, 3시부터 5시까지",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/parse/extract/time.ts",
+        "test/parse/time.test.ts"
+      ]
+    },
+    {
+      "id": "P3",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "해석기: 상대 날짜 추출기",
+      "summary": "오늘~글피, 이번·다음·다다음 주 + 요일, 요일만. 주 시작·같은 요일 모호성 후보",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/parse/extract/relative.ts",
+        "test/parse/relative.test.ts"
+      ]
+    },
+    {
+      "id": "P4",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "해석기: 절대 날짜·서수·기간 추출기",
+      "summary": "12월 15일, 15일, 마지막 금요일, 첫째 월요일, 3일 뒤, 한 달 뒤, 함께 말한 요일 기록",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/parse/extract/absolute.ts",
+        "test/parse/absolute.test.ts"
+      ]
+    },
+    {
+      "id": "P5",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "해석기: 반복·끝 조건 추출기",
+      "summary": "매주 월수금, 격주, 평일마다, 매달 15일, 매월 마지막 금요일, 3월까지, 10번",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/parse/extract/recur.ts",
+        "test/parse/recur.test.ts"
+      ]
+    },
+    {
+      "id": "P6",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "해석기: 역산·명절·음력 추출기",
+      "summary": "발표 2주 전, 출장 다음 날, 설날, 추석 전날, 음력 3월 15일",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/parse/extract/anchor.ts",
+        "src/parse/extract/festival.ts",
+        "test/parse/anchor.test.ts",
+        "test/parse/festival.test.ts"
+      ]
+    },
+    {
+      "id": "R1",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "반복 변환기",
+      "summary": "Recurrence와 Google RRULE·EXDATE 상호 변환, 회차 전개, 횟수·마지막 날",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/recur/**",
+        "test/recur/**"
+      ]
+    },
+    {
+      "id": "S1",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "음성 문장 생성기",
+      "summary": "날짜·시각·길이·반복·목록 읽기, 이슈 24개 문장, 확인·완료·오류 문장",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/speak/**",
+        "test/speak/**"
+      ]
+    },
+    {
+      "id": "S2",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "빈 시간 계산기",
+      "summary": "규칙·간격·이동 시간을 지키는 빈 시간 후보 최대 3개 (순수 함수)",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/slots/**",
+        "test/slots/**"
+      ]
+    },
+    {
+      "id": "V1",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "검증 규칙: 날짜·해석 8개",
+      "summary": "INVALID_RANGE, PAST_TIME, WEEKDAY_MISMATCH, PARSER_DISAGREE, AMPM_ASSUMED, FAR_FUTURE, CONFUSABLE_DAY, NO_UTTERANCE",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/validate/rules/date.ts",
+        "test/validate/date.test.ts"
+      ]
+    },
+    {
+      "id": "V2",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "검증 규칙: 대상·반복·음력 8개",
+      "summary": "ANCHOR_NOT_FOUND, ANCHOR_AMBIGUOUS, TARGET_NOT_FOUND, AMBIGUOUS_TARGET, RECURRENCE_SCOPE, RECURRENCE_HOLIDAY, RECURRENCE_NO_END, LUNAR_OUT_OF_RANGE",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/validate/rules/target.ts",
+        "test/validate/target.test.ts"
+      ]
+    },
+    {
+      "id": "V3",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "검증 규칙: 일정 맥락·이동 8개",
+      "summary": "HOLIDAY, VACATION, CONFLICT, OUTSIDE_RULES, TOO_MANY_MEETINGS, NO_BUFFER, TRAVEL_TIGHT, TRAVEL_UNKNOWN",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/validate/rules/context.ts",
+        "test/validate/context.test.ts"
+      ]
+    },
+    {
+      "id": "A1",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "L",
+      "status": "todo",
+      "title": "Google Calendar 래퍼",
+      "summary": "fetch로 events.list·get·insert·patch·delete, 반복 범위(this/following/all), 원본 스냅샷과 복원",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/calendar/**",
+        "test/calendar/**"
+      ]
+    },
+    {
+      "id": "A2",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "공휴일",
+      "summary": "특일 정보 API, KV 월별 캐시, 실패 시 대체",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/kr/holidays.ts",
+        "test/kr/holidays.test.ts",
+        "test/kr/fixtures/**"
+      ]
+    },
+    {
+      "id": "A3",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "음력 변환",
+      "summary": "korean-lunar-calendar 감싸기, 윤달, 2050년 상한",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/kr/lunar.ts",
+        "test/kr/lunar.test.ts"
+      ]
+    },
+    {
+      "id": "A4",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "이동 시간",
+      "summary": "카카오 키워드 장소 검색, 자동차·대중교통 소요 시간, 캐시 금지, 평가용 고정값",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/travel/**",
+        "test/travel/**"
+      ]
+    },
+    {
+      "id": "A5",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "저장소: 확인 토큰·실행 기록·규칙",
+      "summary": "토큰(해시 바인딩, 5분, 1회용), 실행 기록(20건, 30일), 규칙(부분 변경, explicit)",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/store/**",
+        "test/store/**"
+      ]
+    },
+    {
+      "id": "A6",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "L",
+      "status": "todo",
+      "title": "인증: OAuth 제공자 + Google OAuth",
+      "summary": "DCR, Google 로그인, 허용 이메일, 토큰 암호화 저장과 갱신",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "src/auth/**",
+        "test/auth/**"
+      ]
+    },
+    {
+      "id": "F1",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "테스트 더블과 포트 계약 테스트",
+      "summary": "고정 Clock, 메모리 KV, 메모리 캘린더, 가짜 공휴일·음력·이동, makeDeps(), 포트별 공통 계약 테스트",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "test/fakes/**"
+      ]
+    },
+    {
+      "id": "K1",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "Skill·플러그인·도구 설명",
+      "summary": "SKILL.md, plugin.json, 개인 설정 대체 문구, 도구 설명 10개",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "plugin/.claude-plugin/**",
+        "plugin/skills/**",
+        "plugin/README.md",
+        "plugin/personal-preferences.md",
+        "src/tool-descriptions.ts",
+        "test/tool-descriptions.test.ts"
+      ]
+    },
+    {
+      "id": "E1",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "평가 발화 95개: 상대·절대·시각",
+      "summary": "상대 날짜·주 40, 절대 날짜·서수 30, 오전·오후 생략·고유어 시각 25",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "eval/utterances/01-date-time.csv"
+      ]
+    },
+    {
+      "id": "E2",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "평가 발화 75개: 불일치·혼동·명절·정정",
+      "summary": "요일 불일치 20, 음성 혼동 20, 공휴일·음력·명절 20, 말 정정 15",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "eval/utterances/02-ambiguity.csv"
+      ]
+    },
+    {
+      "id": "E3",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "평가 발화 70개와 시드·고정값",
+      "summary": "수정·삭제 20, 반복 15, 역산 10, 연차·회의 수·간격 10, 평범 10, 이동 5 + 시드 캘린더, 이동 시간·공휴일 고정값",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "eval/utterances/03-context.csv",
+        "eval/seed-calendar.json",
+        "eval/travel-fixtures.json",
+        "eval/holidays.json"
+      ]
+    },
+    {
+      "id": "E4",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "기준선 서버(조건 A)",
+      "summary": "검증 없이 create_event 하나만 있는 MCP 서버",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "eval/baseline/**"
+      ]
+    },
+    {
+      "id": "E5",
+      "wave": 1,
+      "assignee": "ai",
+      "size": "L",
+      "status": "todo",
+      "title": "평가 러너·시뮬레이터·집계",
+      "summary": "Claude API MCP 커넥터로 일괄 실행, 결정적 사용자 시뮬레이터, 지표 집계와 리포트",
+      "deps": [
+        "C0"
+      ],
+      "gate": null,
+      "owns": [
+        "eval/run.ts",
+        "eval/sim/**",
+        "eval/report/**",
+        "eval/lib/**",
+        "test/eval/**"
+      ]
+    },
+    {
+      "id": "P7",
+      "wave": 2,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "해석기 조합과 240문장 표 테스트",
+      "summary": "정규화 → 추출기 → 후보 조합, 평가 CSV 전체로 해석기 단독 정확도 측정",
+      "deps": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "soft_deps": [
+        "E1",
+        "E2",
+        "E3"
+      ],
+      "gate": "해석 정확도 95%",
+      "owns": [
+        "src/parse/index.ts",
+        "src/parse/combine.ts",
+        "test/parse/combine.test.ts",
+        "test/parse/parse.table.test.ts"
+      ]
+    },
+    {
+      "id": "T1",
+      "wave": 2,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "도구: get_context·update_rules·convert_lunar",
+      "summary": "현재 맥락, 규칙 저장(이전 값 기록), 음력 변환",
+      "deps": [
+        "A2",
+        "A3",
+        "A5",
+        "S1",
+        "F1"
+      ],
+      "gate": null,
+      "owns": [
+        "src/tools/get_context.ts",
+        "src/tools/update_rules.ts",
+        "src/tools/convert_lunar.ts",
+        "test/tools/get_context.test.ts",
+        "test/tools/update_rules.test.ts",
+        "test/tools/convert_lunar.test.ts"
+      ]
+    },
+    {
+      "id": "T2",
+      "wave": 2,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "도구: list_events·find_free_time",
+      "summary": "일정 조회(3개 + 남은 개수), 빈 시간 후보",
+      "deps": [
+        "A1",
+        "A4",
+        "S1",
+        "S2",
+        "F1"
+      ],
+      "gate": null,
+      "owns": [
+        "src/tools/list_events.ts",
+        "src/tools/find_free_time.ts",
+        "test/tools/list_events.test.ts",
+        "test/tools/find_free_time.test.ts"
+      ]
+    },
+    {
+      "id": "T3",
+      "wave": 2,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "검증 컨텍스트 조립기",
+      "summary": "회차 전개, 주변 일정·공휴일·이동 시간 조회, 해석기 후보 보정 → ValidationContext",
+      "deps": [
+        "A1",
+        "A2",
+        "A4",
+        "R1",
+        "F1"
+      ],
+      "gate": null,
+      "owns": [
+        "src/tools/context.ts",
+        "test/tools/context.test.ts"
+      ]
+    },
+    {
+      "id": "T4",
+      "wave": 2,
+      "assignee": "ai",
+      "size": "L",
+      "status": "todo",
+      "title": "도구: prepare_event",
+      "summary": "입력 정리, 역산·음력 처리, 검증, 대안 시각, 토큰 발급, 확인 문장",
+      "deps": [
+        "T3",
+        "V1",
+        "V2",
+        "V3",
+        "A5",
+        "S1",
+        "S2",
+        "R1",
+        "F1"
+      ],
+      "gate": null,
+      "owns": [
+        "src/tools/prepare_event.ts",
+        "test/tools/prepare_event.test.ts"
+      ]
+    },
+    {
+      "id": "T5",
+      "wave": 2,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "도구: prepare_update·prepare_delete",
+      "summary": "대상 검색, 후보 3개, 범위 확인, 변경 후 검증, 토큰 발급",
+      "deps": [
+        "T3",
+        "V1",
+        "V2",
+        "V3",
+        "A5",
+        "S1",
+        "F1"
+      ],
+      "gate": null,
+      "owns": [
+        "src/tools/prepare_update.ts",
+        "src/tools/prepare_delete.ts",
+        "src/tools/target.ts",
+        "test/tools/prepare_update.test.ts",
+        "test/tools/prepare_delete.test.ts",
+        "test/tools/target.test.ts"
+      ]
+    },
+    {
+      "id": "T6",
+      "wave": 2,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "도구: confirm·undo_last",
+      "summary": "토큰 소비 후 쓰기, 실행 기록, 직전 상태 복원",
+      "deps": [
+        "A1",
+        "A5",
+        "S1",
+        "F1",
+        "R1"
+      ],
+      "gate": null,
+      "owns": [
+        "src/tools/confirm.ts",
+        "src/tools/undo_last.ts",
+        "test/tools/confirm.test.ts",
+        "test/tools/undo_last.test.ts"
+      ]
+    },
+    {
+      "id": "I1",
+      "wave": 3,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "서버 조립",
+      "summary": "실제 어댑터 주입, OAuth 연결, 평가 모드 엔드포인트, 도구 등록 점검",
+      "deps": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "A6",
+        "K1"
+      ],
+      "gate": null,
+      "owns": [
+        "src/index.ts",
+        "src/mcp.ts",
+        "src/deps.ts",
+        "test/server/**"
+      ],
+      "soft_deps": [
+        "E3"
+      ]
+    },
+    {
+      "id": "I2",
+      "wave": 3,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "통합 테스트",
+      "summary": "테스트 Google 캘린더로 등록·변경·삭제·되돌리기, 반복 회차 비교, p95 측정",
+      "deps": [
+        "I1",
+        "H0"
+      ],
+      "gate": null,
+      "owns": [
+        "test/integration/**",
+        "vitest.integration.config.ts"
+      ]
+    },
+    {
+      "id": "I3",
+      "wave": 3,
+      "assignee": "ai",
+      "size": "S",
+      "status": "todo",
+      "title": "배포와 커넥터 연결",
+      "summary": "운영·평가 배포 스크립트, .mcp.json URL, 연결 안내. 사람이 음성 첫 등록 확인",
+      "deps": [
+        "I1",
+        "H0"
+      ],
+      "gate": "음성 첫 등록",
+      "owns": [
+        "scripts/deploy/**",
+        "plugin/.mcp.json",
+        "docs/deploy.md"
+      ]
+    },
+    {
+      "id": "E6",
+      "wave": 4,
+      "assignee": "ai",
+      "size": "M",
+      "status": "todo",
+      "title": "평가 실행과 리포트",
+      "summary": "조건 A·B·C × 240문장 실행, 성공 지표 6개와 규칙별 발생 수 리포트",
+      "deps": [
+        "I2",
+        "I3",
+        "E1",
+        "E2",
+        "E3",
+        "E4",
+        "E5"
+      ],
+      "gate": "평가 리포트",
+      "owns": [
+        "eval/results/**",
+        "docs/eval-report.md"
+      ]
+    },
+    {
+      "id": "H1",
+      "wave": 4,
+      "assignee": "human",
+      "size": "S",
+      "status": "todo",
+      "title": "사람 작업: 실제 음성 30개",
+      "summary": "휴대폰 음성 모드로 평가 세트 30개를 직접 말하고 인식 결과와 캘린더 상태 기록",
+      "deps": [
+        "I3"
+      ],
+      "gate": null,
+      "owns": [
+        "eval/voice-30.csv"
+      ]
+    }
+  ]
+}
