@@ -1,0 +1,64 @@
+// P6 명절·음력 추출기 테스트 (D-34). 표에 있는 값만 아는 가짜 LunarPort를 쓴다
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_RULES, type LunarPort, type ParseContext, type Part } from '../../src/contracts';
+import { extractFestival } from '../../src/parse/extract/festival';
+
+/** 가짜 표(음력 → 양력). 값은 테스트 입력일 뿐 실제 변환 정확성은 A3 몫 */
+const TABLE: Record<string, string> = {
+  '2027-01-01': '2027-02-06',
+  '2027-01-15': '2027-02-20',
+  '2027-08-15': '2027-09-15',
+  '2027-03-15': '2027-04-21',
+  '2026-08-15': '2026-09-25',
+  '2028-08-15': '2028-10-03',
+  '2027-L04-01': '2027-05-27',
+};
+const pad = (n: number) => String(n).padStart(2, '0');
+const fakeLunar: LunarPort = {
+  toSolar: (y, m, d, leap) => TABLE[`${y}-${leap ? 'L' : ''}${pad(m)}-${pad(d)}`] ?? null,
+  toLunar: () => null,
+  maxYear: 2050,
+};
+
+const ctx = (now: string): ParseContext => ({ now, rules: { ...DEFAULT_RULES }, explicit: [], lunar: fakeLunar });
+const DEC = '2026-12-12T09:00:00+09:00';
+
+const brief = (p: Part) =>
+  p.kind === 'date'
+    ? { date: p.dates.join(',') }
+    : p.kind === 'lunar'
+      ? { lunar: { month: p.month, day: p.day, leap: p.leap }, dates: p.dates }
+      : { other: p.kind };
+
+const run = (text: string, now = DEC) => extractFestival({ text, corrections: [] }, ctx(now)).map(brief);
+
+describe('extractFestival', () => {
+  it.each([
+    [DEC, '설날', [{ date: '2027-02-06' }]],
+    [DEC, '설 전날', [{ date: '2027-02-05' }]],
+    [DEC, '추석', [{ date: '2027-09-15' }]],
+    [DEC, '추석 전날 점심', [{ date: '2027-09-14' }]],
+    [DEC, '정월 대보름', [{ date: '2027-02-20' }]],
+    [DEC, '음력 3월 15일', [{ lunar: { month: 3, day: 15, leap: false }, dates: ['2027-04-21'] }]],
+    ['2026-09-01T09:00:00+09:00', '추석', [{ date: '2026-09-25' }]],
+    // 추가
+    ['2026-09-25T09:00:00+09:00', '추석', [{ date: '2026-09-25' }]],
+    [DEC, '추석 다음 날', [{ date: '2027-09-16' }]],
+    [DEC, '설날 3일 전', [{ date: '2027-02-03' }]],
+    [DEC, '대보름에 부럼', [{ date: '2027-02-20' }]],
+    [DEC, '2028년 추석', [{ date: '2028-10-03' }]],
+    [DEC, '음력 윤 4월 1일', [{ lunar: { month: 4, day: 1, leap: true }, dates: ['2027-05-27'] }]],
+    [DEC, '단오', []], // 가짜 표에 없음 → 변환 null → 조각 없음
+    [DEC, '음력 5월 5일', []],
+    [DEC, '2027년 추석', [{ date: '2027-09-15' }]],
+    [DEC, '설명회 준비', []],
+    [DEC, '설치 기사', []],
+  ] as [string, string, ReturnType<typeof brief>[]][])('%s %s', (now, text, expected) => {
+    expect(run(text, now)).toEqual(expected);
+  });
+
+  it('span과 reason', () => {
+    const [p] = extractFestival({ text: '추석 전날 점심', corrections: [] }, ctx(DEC));
+    expect(p).toMatchObject({ span: [0, 5], reason: 'rule:festival.chuseok.eve' });
+  });
+});
