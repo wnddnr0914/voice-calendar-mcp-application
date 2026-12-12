@@ -1,0 +1,19 @@
+{
+  "timed": {
+    "id": "a1", "summary": "테스트", "location": "회의실",
+    "start": {"dateTime":"2026-12-12T16:00:00Z"},
+    "end": {"dateTime":"2026-12-12T17:00:00Z"},
+    "eventType":"outOfOffice", "extendedProperties":{"private":{"vc_group":"g1"}}
+  },
+  "day": {
+    "id":"b2", "start":{"date":"2026-12-14"}, "end":{"date":"2026-12-15"},
+    "eventType":"birthday"
+  },
+  "series": {
+    "id":"c3", "summary":"주간 회의", "eventType":"default",
+    "start":{"dateTime":"2026-12-13T11:00:00+09:00"},
+    "end":{"dateTime":"2026-12-13T12:00:00+09:00"},
+    "recurrence":["RRULE:FREQ=WEEKLY"]
+  },
+  "cancelled":{"id":"d4","status":"cancelled","recurringEventId":"c3"}
+}
