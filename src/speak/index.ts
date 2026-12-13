@@ -93,6 +93,7 @@ function issue(i: Issue): string {
       return `${d.stated_day}일은 ${day}이에요. ${d.stated_day}일 ${day}과 ${Number(b.slice(8,10))}일 ${weekday(b)} 중 어느 날인가요?`;
     }
     case 'PARSER_DISAGREE':
+      if (d.date_required) return '날짜와 시각을 함께 말씀해 주세요.';
       if (d.lunar_required) return '매년 음력으로 등록하려면 음력 몇 월 며칠인지 알려 주세요.';
       if (d.reason === 'other' && a.includes('T') && b.includes('T') && a.slice(11) !== b.slice(11)) {
         return `${when(a)}인가요, ${when(b)}인가요?`;
