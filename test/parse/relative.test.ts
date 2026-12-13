@@ -104,3 +104,28 @@ describe('조합 테스트', () => {
     }
   });
 });
+
+// 정확도 개선: N주 뒤 요일, 주말
+describe('N주 뒤 요일과 주말', () => {
+  const MON = '2026-12-07T09:00:00+09:00';
+  it.each([
+    [MON, '2주 뒤 화요일', [['2026-12-22']]],
+    [MON, '1주일 뒤 수요일', [['2026-12-16']]],
+    [MON, '3주 후에 금요일', [['2027-01-01']]],
+    // 일요일에는 주 시작에 따라 갈린다(다음 주와 같은 규칙, D-02)
+    [SUN, '2주 뒤 화요일', [['2026-12-22', '2026-12-29']]],
+    [MON, '이번 주말', [['2026-12-12', '2026-12-13']]],
+    [MON, '주말에', [['2026-12-12', '2026-12-13']]],
+    [SUN, '이번 주말', [['2026-12-13']]],
+    [SUN, '다음 주말에', [['2026-12-19', '2026-12-20']]],
+    [MON, '주말마다', []],
+  ] as [string, string, string[][]][])('%s %s', (now, text, expected) => {
+    expect(dates(text, ctx(now))).toEqual(expected);
+  });
+
+  it('N주 뒤 요일은 기간(P4)보다 긴 조각이고 요일만(WEEKDAY) 조각을 따로 내지 않는다', () => {
+    const parts = extractRelative({ text: '2주 뒤 화요일 3시', corrections: [] }, ctx(MON));
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ span: [0, 8], stated: { weekday: 'TU' }, reason: 'rule:relative.weeks_later' });
+  });
+});

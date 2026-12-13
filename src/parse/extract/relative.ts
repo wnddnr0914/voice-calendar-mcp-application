@@ -23,6 +23,10 @@ const DAY_WORD_RE = /(?<![가-힣])(오늘|내일|모레|글피)/g;
 const DAY_WORD_OFFSET: Record<string, number> = { 오늘: 0, 내일: 1, 모레: 2, 글피: 3 };
 /** `다음 주 화요일`, `다음 주 화`, `다음 주 화욜` */
 const WEEK_RE = /(?<![가-힣])(다다음|이번|다음|지난|저번) ?주 ?([월화수목금토일])(요일|욜)?(?=$|[^가-힣]|에|엔|은|는|도|까지|부터|날)/g;
+/** `2주 뒤 화요일`, `3주 후에 금요일`: N주 뒤 그 주의 요일(`1주 뒤` = `다음 주`) */
+const WEEKS_LATER_RE = /(?<!\d)(\d{1,2}) ?주(?:일)? ?(?:뒤|후)(?:에)? ([월화수목금토일])(요일|욜)?(?=$|[^가-힣]|에|엔|은|는|도|까지|부터|날)/g;
+/** `이번 주말`, `다음 주말`, `주말에`: 토·일 두 날이 후보(물어서 정한다) */
+const WEEKEND_RE = /(?<![가-힣])(?:(다다음|이번|다음) ?)?주말(?=$|[^가-힣]|에|엔|은|는|도|까지|부터|쯤)/g;
 /** 주 표현 없는 요일: `화요일에`, `금욜` */
 const WEEKDAY_RE = /(?<![가-힣])([월화수목금토일])(?:요일|욜)/g;
 /** 바로 앞이 `16일 `이면 날짜에 붙은 요일이라 P4가 맡는다 */
@@ -75,6 +79,31 @@ export const extractRelative: Extractor = (n, ctx) => {
       span,
       reason: days.length > 1 ? 'rule:relative.week_start' : 'rule:relative.week',
     });
+  }
+
+  for (const m of text.matchAll(WEEKS_LATER_RE)) {
+    const target = KO_TO_INDEX[m[2] as string] ?? 0;
+    const days = weekCandidates(today, Number(m[1]), target, ctx);
+    const span: [number, number] = [m.index, m.index + m[0].length];
+    used.push(span);
+    parts.push({
+      kind: 'date',
+      dates: days.map(isoDate),
+      stated: { weekday: INDEX_TO_WEEKDAY[target] as Weekday },
+      span,
+      reason: days.length > 1 ? 'rule:relative.week_start' : 'rule:relative.weeks_later',
+    });
+  }
+
+  for (const m of text.matchAll(WEEKEND_RE)) {
+    const k = WEEK_OFFSET[m[1] ?? '이번'] ?? 0;
+    // 주말은 토·일이 이어진 이틀이므로 월요일 시작 주로 센다
+    const sat = weekDay(today, k, 6, 'monday');
+    const all = [sat, sat + 1];
+    const future = all.filter((d) => d >= today);
+    const span: [number, number] = [m.index, m.index + m[0].length];
+    used.push(span);
+    parts.push({ kind: 'date', dates: (future.length ? future : all).map(isoDate), span, reason: 'rule:relative.weekend' });
   }
 
   for (const m of text.matchAll(WEEKDAY_RE)) {
