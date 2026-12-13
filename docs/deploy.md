@@ -121,6 +121,17 @@ Invoke-RestMethod https://voice-calendar-mcp-eval.voice-calendar-dev.workers.dev
 3. 플러그인으로 묶으려면 저장소 루트에서 `tar -a -c -f voice-calendar-plugin.zip -C plugin .`을 실행한다. Claude의 **Plugins → Add → Upload plugin**에 올린다. Skill만 설치할 경우 `tar -a -c -f voice-calendar-skill.zip -C plugin/skills voice-calendar`로 묶어 업로드한다. 음성에서 Skill이 적용되지 않으면 [개인 설정 문구](../plugin/personal-preferences.md)를 넣는다. [Claude Skill 설치 안내](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
 4. 같은 Claude 계정의 스마트폰 앱에서 새 대화를 열고 이 커넥터를 활성화한 다음 음성 모드를 시작한다.
 
+### 로그인 후 일정 조회가 실패할 때
+
+Google의 연결 앱 목록만으로 권한을 판정할 수 없다. 로그인과 캘린더 동의는 별개다. Claude에서 이 커넥터를 다시 연결할 때 허용 계정을 선택하고 Google 동의 화면에서 캘린더 일정 조회와 수정을 허용한다. 등록 전에 이 커넥터의 `list_events`로 내일 일정을 조회한다. 빈 목록도 정상 응답이다. 읽기 성공만으로 쓰기 권한까지 확인되지는 않는다.
+
+- 콜백에서 일정 권한을 확인할 수 없다고 나오면 Google 토큰 응답의 승인 범위가 없거나 부족하다. 기존 저장값은 유지되고 새 연결은 완료되지 않는다. 허용 계정 오류는 이메일 검증과 ALLOWED_EMAILS를 확인한다.
+- `E_AUTH`는 저장된 인증 정보 누락, 갱신 실패 또는 Google 401 등에서 발생한다. 커넥터를 다시 연결한다.
+- `E_CALENDAR`에 `data.reason`이 있으면 `calendar_scope`는 일정 권한을 확인하고 재연결, `api_disabled`는 같은 OAuth 프로젝트의 Google Calendar API 활성화 확인, `quota`는 한도 확인 후 대기한다.
+- 분류되지 않은 오류는 권한 부족으로 단정하지 않는다. 특정 일정에서만 실패하면 캘린더 공유 권한과 주최자를 확인한다. 승인 후 오류는 중복 생성을 피하도록 다시 등록하기 전에 조회한다.
+
+진단에는 도구명, 오류 코드와 위 분류만 사용한다. 콜백 URL 전체, Google 응답 원문, 토큰과 일정 내용은 공유하지 않는다. [Google 세분화된 권한 안내](https://developers.google.com/identity/protocols/oauth2/resources/granular-permissions) · [Calendar API 오류 안내](https://developers.google.com/workspace/calendar/api/guides/errors)
+
 ## 6. 평가 계정 연결과 I2 테스트
 
 평가 배포에서는 먼저 전용 보조 캘린더를 지정하고 커넥터를 호출한다. `calendar_id`는 `@group.calendar.google.com`으로 끝나야 한다. 값이 없으면 캘린더 요청은 `E_CALENDAR`로 차단되고, `primary`나 개인 계정 이메일을 평가 상태에 보내면 400을 반환한다. 평가 상태의 캘린더를 바꾸면 기존 캘린더에서 받은 토큰과 되돌리기 이력은 새 캘린더에 적용되지 않는다. 다음 PowerShell 예시는 현재 프로세스에 주입한 `EVAL_SECRET`과 `EVAL_CALENDAR_ID`를 사용한다.
