@@ -1,3 +1,4 @@
+import { calendarGuidance } from '../speak/calendar';
 import { UndoLastInput, type ToolDef } from '../contracts';
 import { speak } from '../speak';
 
@@ -11,9 +12,9 @@ export const undoLastTool: ToolDef<typeof UndoLastInput> = {
     try {
       if (entry.kind === 'rules') await deps.rules.patch(entry.rules_before ?? {});
       else await deps.calendar.restore(entry.kind === 'create' ? [] : entry.before ?? [], entry.created_ids);
-    } catch {
+    } catch (error) {
       await deps.history.push(entry);
-      return {status:'error', speak:speak.error('E_CALENDAR'), data:{error_code:'E_CALENDAR'}};
+      return calendarGuidance(error) ?? {status:'error', speak:speak.error('E_CALENDAR'), data:{error_code:'E_CALENDAR'}};
     }
     return {status:'ok', speak:speak.undone(entry)};
   },

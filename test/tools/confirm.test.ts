@@ -1,3 +1,4 @@
+import { ToolFailure } from '../../src/contracts';
 import { existsSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { confirmTool } from '../../src/tools/confirm';
@@ -66,3 +67,18 @@ if (existsSync('test/fakes/index.ts') && existsSync('test/recur/recur.test.ts'))
     });
   }
 }
+
+it('승인과 복구에서 캘린더 권한 안내를 유지하고 복구 이력을 보존한다', async () => {
+  const fail = async () => { throw Object.assign(new ToolFailure('E_CALENDAR'), {reason:'calendar_scope'}); };
+  const entry = {kind:'create', created_ids:['a']};
+  const push = vi.fn();
+  const deps = {
+    clock:{now:()=>draft.start}, tokens:{consume:async()=>({ok:true,action:{kind:'create',drafts:[draft]}})},
+    calendar:{insert:fail, restore:fail}, history:{popLast:async()=>entry, push},
+  } as unknown as Deps;
+  for (const result of [await run(deps), await undoLastTool.handler({},deps)]) {
+    expect(result.data).toEqual({error_code:'E_CALENDAR',reason:'calendar_scope'});
+    expect(result.speak).toContain('다시 연결');
+  }
+  expect(push).toHaveBeenCalledWith(entry);
+});

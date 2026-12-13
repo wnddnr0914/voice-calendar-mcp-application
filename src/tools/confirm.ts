@@ -1,3 +1,4 @@
+import { calendarGuidance } from '../speak/calendar';
 import { ConfirmInput, ToolFailure, type CalEvent, type CalendarWrite, type Deps,
   type EventDraft, type HistoryEntry, type PendingAction, type ToolDef } from '../contracts';
 import { recur } from '../recur';
@@ -99,7 +100,7 @@ export const confirmTool: ToolDef<typeof ConfirmInput> = {
         }
       }
       const code = error instanceof ToolFailure && error.code === 'E_AUTH' ? 'E_AUTH' : 'E_CALENDAR';
-      return {status:'error', speak:speak.error(code), data:{error_code:code}};
+      return calendarGuidance(error) ?? {status:'error', speak:speak.error(code), data:{error_code:code}};
     }
     const event_ids = [...(entry.before ?? []).map(e=>e.id), ...(entry.created_ids ?? [])];
     return {status:'ok', speak:done, data:{event_ids}};
