@@ -270,9 +270,10 @@ describe('음성 발화 → 확인 단계로 넘어가는지', () => {
     ['내일 세 시 회의', '15:00', '16:00', []],
     // 오전·오후 추정은 기존 D-03 그대로
     ['내일 세 시 회의', '03:00', '04:00', ['PARSER_DISAGREE:ampm']],
-    // 고르는 질문에 시각만 답한 다음 호출
-    ['세 시로 할게', '15:00', '16:00', []],
-    ['네 시로 해 줘', '16:00', '17:00', []],
+    // 독립 호출에서 날짜가 다르면 차단하고 날짜까지 확인한 답변은 허용한다
+    ['세 시로 할게', '15:00', '16:00', ['PARSER_DISAGREE:mismatch']],
+    ['네 시로 해 줘', '16:00', '17:00', ['PARSER_DISAGREE:mismatch']],
+    ['내일 네 시로 해 줘', '16:00', '17:00', []],
     ['세 시로 할게', '16:00', '17:00', ['PARSER_DISAGREE:mismatch']],
   ] as [string, string, string, string[]][])('%s (모델 %s)', (utterance, start, end, expected) => {
     expect(check(utterance, start, end)).toEqual(expected);

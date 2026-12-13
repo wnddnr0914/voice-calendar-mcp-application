@@ -93,10 +93,6 @@ const weekdayMismatchRule = rule(weekdayMismatch);
 const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean =>
   a !== undefined && b !== undefined && a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** 해석기가 날짜를 말하지 않은 시각에 오늘·내일을 채운 후보(D-42 implicit_date) */
-const isImplicitDate = (c: { reason: string } | undefined): boolean =>
-  c !== undefined && c.reason.split(',').includes('rule:combine.implicit_date');
-
 /** 한 날짜에 서로 다른 시각 후보가 둘 이상이면 고르게 한다(data.reason 'time') */
 function timeChoice(ctx: ValidationContext): Issue | null {
   const timed = ctx.parsed.filter((c) => c.date !== undefined && c.time !== undefined);
@@ -115,7 +111,18 @@ function timeChoice(ctx: ValidationContext): Issue | null {
 
 /** D-03: 해석기 후보와 모델 값 비교 */
 const parserDisagree = rule((ctx) => {
-  if (noUtterance(ctx) || ctx.parsed.length === 0) return null;
+  if (noUtterance(ctx)) return null;
+  // 월말은 고정 일자로 표현할 수 없고 음력 생일은 음력 묶음으로만 등록한다.
+  if (ctx.action === 'create') {
+    const text = ctx.utterance ?? '';
+    if (/(?:매달|매월)\s*(?:말일|마지막\s*날)/.test(text)) {
+      return { code: 'PARSER_DISAGREE', severity: 'block', detail: '월말 반복 미지원', data: { reason: 'month_end' } };
+    }
+    if (!ctx.lunar && /음력/.test(text) && /매년|해마다|매해/.test(text)) {
+      return { code: 'PARSER_DISAGREE', severity: 'block', detail: '음력 반복 확인 필요', data: { reason: 'mismatch', lunar_required: true } };
+    }
+  }
+  if (ctx.parsed.length === 0) return null;
   if (weekdayMismatch(ctx)) return null; // 질문은 하나만
   const first = kst((ctx.occurrences[0] as { start: string }).start);
 
@@ -163,9 +170,6 @@ const parserDisagree = rule((ctx) => {
   }
 
   if (dated.some((c) => c.date === first.date && (c.time === undefined || c.time === first.time))) return null;
-  // 날짜를 말하지 않은 시각(`세 시로 할게`)의 날짜는 해석기가 오늘·내일로 채운 추정이다. 시각이 같으면 통과
-  // (고르는 질문에 시각만 답한 경우. 확인 문장이 언제나 날짜와 요일을 읽는다)
-  if (dated.length === 1 && isImplicitDate(dated[0]) && dated[0]?.time === first.time) return null;
   const c = dated[0] as (typeof dated)[number];
   if (c.date === first.date && c.time !== undefined && c.ampm_assumed) {
     const [h, m] = c.time.split(':').map(Number) as [number, number];
