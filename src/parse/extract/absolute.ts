@@ -36,17 +36,19 @@ const nextMonth = (y: number, m: number): [number, number] => (m === 12 ? [y + 1
 
 const KO_TO_INDEX: Record<string, number> = { 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
 const INDEX_TO_WEEKDAY: readonly Weekday[] = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-const ORDINAL: Record<string, number> = { 첫째: 1, 첫: 1, 둘째: 2, 셋째: 3, 넷째: 4, 다섯째: 5, 마지막: -1 };
+const ORDINAL: Record<string, number> = { 첫째: 1, 첫: 1, 첫번째: 1, 둘째: 2, 셋째: 3, 넷째: 4, 다섯째: 5, 마지막: -1 };
 
 const WEEKDAY_SUFFIX = '(?: ?([월화수목금토일])요일)?';
 /** `2027년 1월 3일`, `12월 16일 수요일` */
 const FULL_DATE_RE = new RegExp(`(?<!\\d)(?:(\\d{4})년 ?)?(\\d{1,2})월 ?(\\d{1,2})일${WEEKDAY_SUFFIX}`, 'g');
 /** `다음 달 15일` */
 const MONTH_WORD_DATE_RE = new RegExp(`(이번|다음|다다음) ?달 ?(\\d{1,2})일${WEEKDAY_SUFFIX}`, 'g');
+/** 월말 날짜는 서울 달력상의 실제 마지막 날로 계산한다. */
+const MONTH_END_RE = /(?<![가-힣\d])(?:(이번|다음|다다음) ?달|(?:(\d{4})년 ?)?(\d{1,2})월) ?(?:말일|마지막 ?날)(?=$|[^가-힣]|에|엔|까지|부터|은|날)/g;
 /** `이번 달 마지막 금요일`, `3월 둘째 주 화요일` */
-const ORDINAL_RE = /(?:(이번|다음|다다음) ?달|(?<!\d)(\d{1,2})월) ?(첫째|첫|둘째|셋째|넷째|다섯째|마지막) ?(?:주 ?)?([월화수목금토일])요일/g;
+const ORDINAL_RE = /(?:(이번|다음|다다음) ?달|(?<!\d)(\d{1,2})월) ?(첫 ?번째|[1-5] ?번째|첫째|첫|둘째|셋째|넷째|다섯째|마지막) ?(?:주 ?)?([월화수목금토일])요일/g;
 /** `3일 뒤`, `2주 후`, `1달 뒤`, `6개월 후`, `1년 뒤`, `5일 전` */
-const PERIOD_RE = /(?<!\d)(\d{1,3}) ?(일|주|달|개월|년) ?(뒤|후|전)/g;
+const PERIOD_RE = /(?<!\d)(\d{1,3}) ?(주일|일|주|달|개월|년) ?(뒤|후|전)/g;
 /** `3시간 뒤`, `1시간 반 후`, `30분 후` */
 const PERIOD_TIME_RE = /(?<!\d)(\d{1,3}) ?(?:시간(?: ?(반)| ?(\d{1,2})분)?|(분)) ?(뒤|후|전)/g;
 /**
@@ -54,7 +56,7 @@ const PERIOD_TIME_RE = /(?<!\d)(\d{1,3}) ?(?:시간(?: ?(반)| ?(\d{1,2})분)?|(
  * `1일에 2번`(하루에 두 번), `1일 1회`, `2일마다`, `3일간`, `3일 동안`, `5일째`
  */
 const DAY_ONLY_RE = new RegExp(
-  `(?<!\\d)(\\d{1,2})일(?! ?(?:간|동안|째|씩|마다|이내|안에|만에|에 ?\\d|\\d+ ?(?:번|회)))${WEEKDAY_SUFFIX}`,
+  `(?<!\\d)(\\d{1,2})일(?! ?(?:간|동안|째|씩|마다|이내|안에|만에|에 ?\\d+ ?(?:번|회)|\\d+ ?(?:번|회)))${WEEKDAY_SUFFIX}`,
   'g',
 );
 
@@ -160,7 +162,8 @@ export const extractAbsolute: Extractor = (n, ctx) => {
     const k = Number(m[1]) * (m[3] === '전' ? -1 : 1);
     const unit = m[2];
     const date =
-      unit === '일' ? addDays(today, k) : unit === '주' ? addDays(today, 7 * k) : unit === '년' ? addMonths(today, 12 * k) : addMonths(today, k);
+      unit === '일' ? addDays(today, k) : unit === '주' || unit === '주일' ? addDays(today, 7 * k)
+        : unit === '년' ? addMonths(today, 12 * k) : addMonths(today, k);
     pushDate(date, span, 'rule:absolute.period');
   }
 
@@ -186,12 +189,24 @@ export const extractAbsolute: Extractor = (n, ctx) => {
       pushDate({ ...base, d: day }, span, 'rule:absolute.month_word', { day, ...weekdayOf(m[3]) });
   }
 
+  for (const m of text.matchAll(MONTH_END_RE)) {
+    const span: [number, number] = [m.index, m.index + m[0].length];
+    if (!free(...span)) continue;
+    const month = m[1]
+      ? addMonths({ ...today, d: 1 }, MONTH_WORD_OFFSET[m[1]] ?? 0)
+      : { y: m[2] ? Number(m[2]) : today.y + Number(Number(m[3]) < today.m), m: Number(m[3]) };
+    if (month.m < 1 || month.m > 12) continue;
+    take(...span);
+    pushDate({ ...month, d: daysInMonth(month.y, month.m) }, span, 'rule:absolute.month_end');
+  }
+
   // 5) 서수 요일
   for (const m of text.matchAll(ORDINAL_RE)) {
     const span: [number, number] = [m.index, m.index + m[0].length];
     if (!free(...span)) continue;
     take(...span);
-    const nth = ORDINAL[m[3] as string] ?? 1;
+    const ordinal = m[3] ?? '';
+    const nth = ORDINAL[ordinal.replace(' ', '')] ?? Number(ordinal[0]);
     const target = KO_TO_INDEX[m[4] as string] ?? 0;
     let date: Ymd | null;
     if (m[1]) {

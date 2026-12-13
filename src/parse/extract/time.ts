@@ -12,8 +12,8 @@ const MARKER_BEFORE = /(오전|아침|새벽|오후|낮|저녁|밤) ?$/;
 /** `H시`, `H시 반`, `H시 M분`. `시간`은 제외 */
 const CLOCK_RE = /(?<!\d)(\d{1,2})시(?!간)(?: ?(반)| ?(\d{1,2})분)?|정오|자정/g;
 const DURATION_RE = /(?<!\d)(\d{1,3})시간(?: ?(반)| ?(\d{1,2})분)?|(?<!\d)(\d{1,4})분/g;
-/** 길이 뒤에 오면 길이가 아니다(`3시간 뒤`는 P4, `2시간마다`는 범위 밖) */
-const NOT_DURATION_AFTER = /^ ?(뒤|후|전|마다)/;
+/** 기간 오프셋과 일정 변경의 이동량은 일정 길이가 아니다. */
+const NOT_DURATION_AFTER = /^ ?(?:뒤|후|전|마다|앞당(?:기|겨)|당(?:기|겨)|늦(?:추|춰)|미(?:루|뤄))/;
 /** 두 시각 사이: `3시부터 5시까지`, `3시~5시`, `3시에서 5시` */
 const RANGE_BETWEEN = /^ ?(?:부터|에서|~|-) ?$/;
 
@@ -42,6 +42,7 @@ function resolveClock(hour: number, minute: number, marker: string | undefined, 
   if (hour === 24) return { ...base, minutes: 1440 + minute, assumed: false, rule: 'rule:time.24h' };
   if (hour === 0 || hour > 12) return { ...base, minutes: raw, assumed: false, rule: 'rule:time.24h' };
   if (hour === 12) {
+    if (marker === '오전') return { ...base, minutes: minute, assumed: false, rule: 'rule:time.midnight' };
     if (marker === '밤' || marker === '새벽') return { ...base, minutes: 1440 + minute, assumed: false, rule: 'rule:time.midnight' };
     return { ...base, minutes: raw, assumed: false, rule: 'rule:time.noon' };
   }

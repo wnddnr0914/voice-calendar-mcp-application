@@ -20,9 +20,35 @@ const FESTIVALS: Record<string, { name: string; month: number; day: number }> = 
   단오: { name: 'dano', month: 5, day: 5 },
 };
 
-/** `2028년 추석 전날`, `설 3일 전`. 명절 낱말 뒤에 다른 글자가 붙으면(`설명`) 명절이 아니다 */
-const FESTIVAL_RE =
-  /(?<![가-힣])(?:(\d{4})년 ?)?(설날|정월 ?대보름|대보름|추석|단오|설)(?=$|[^가-힣]|에|엔|은|는|도|이|때|날|연휴|까지|부터|로)(?: ?(전날|다음 ?날|당일)| (\d{1,2}) ?일 ?(전|뒤|후))?/g;
+// 양력 날짜가 고정된 공휴일·기념일 이름. 대체 공휴일이나 연휴 기간은 HolidayPort가 맡는다.
+const SOLAR_HOLIDAYS: Record<string, { name: string; month: number; day: number }> = {
+  신정: { name: 'new_year', month: 1, day: 1 },
+  삼일절: { name: 'independence_movement', month: 3, day: 1 },
+  '3·1절': { name: 'independence_movement', month: 3, day: 1 },
+  어린이날: { name: 'childrens_day', month: 5, day: 5 },
+  현충일: { name: 'memorial_day', month: 6, day: 6 },
+  광복절: { name: 'liberation_day', month: 8, day: 15 },
+  개천절: { name: 'national_foundation', month: 10, day: 3 },
+  한글날: { name: 'hangul_day', month: 10, day: 9 },
+  성탄절: { name: 'christmas', month: 12, day: 25 },
+  기독탄신일: { name: 'christmas', month: 12, day: 25 },
+  크리스마스: { name: 'christmas', month: 12, day: 25 },
+  크리스마스이브: { name: 'christmas_eve', month: 12, day: 24 },
+  '크리스마스 이브': { name: 'christmas_eve', month: 12, day: 24 },
+};
+
+const festivalNames = [...Object.keys(FESTIVALS), ...Object.keys(SOLAR_HOLIDAYS)].sort((a, b) => b.length - a.length);
+const festivalNameSet = new Set(festivalNames);
+
+/** 역산 추출기에서 캘린더 일정 제목과 명절 이름을 구분한다. */
+export const isFestivalName = (word: string): boolean => festivalNameSet.has(word);
+
+/** 명절 낱말 뒤에 다른 글자가 붙으면 명절이 아니다. */
+const FESTIVAL_RE = new RegExp(
+  '(?<![가-힣])(?:(\\d{4})년 ?)?(' + festivalNames.join('|') +
+    ')(?=$|[^가-힣]|에|엔|은|는|도|이(?=$|[^가-힣]|나|고|라|랑|며|다|야)|때|날|연휴|까지|부터|로)(?: ?(전날|다음 ?날|당일)| (\\d{1,2}) ?일 ?(전|뒤|후))?',
+  'g',
+);
 /** `음력 3월 15일`, `음력 윤 4월 1일`, `음력 2027년 3월 15일` */
 const LUNAR_RE = /음력 ?(?:(\d{4})년 ?)?(윤 ?)?(\d{1,2})월 ?(\d{1,2})일/g;
 
@@ -38,17 +64,25 @@ function nextSolar(lunar: LunarPort, today: IsoDate, month: number, day: number,
   return null;
 }
 
-/** 명절(`추석 전날`)을 date 조각으로, 음력 날짜(`음력 3월 15일`)를 lunar 조각으로 낸다 */
+function fixedDate(month: number, day: number, from: IsoDate, year?: number): IsoDate {
+  const label = String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+  if (year !== undefined) return String(year).padStart(4, '0') + '-' + label;
+  const currentYear = Number(from.slice(0, 4));
+  const thisYear = currentYear + '-' + label;
+  return thisYear >= from ? thisYear : (currentYear + 1) + '-' + label;
+}
+
+/** 명절·고정 양력 기념일은 날짜 조각으로, 음력 날짜는 lunar 조각으로 낸다. */
 export const extractFestival: Extractor = (n, ctx) => {
   const text = n.text;
   const today = new Date(Date.parse(ctx.now) + SEOUL_OFFSET_MS).toISOString().slice(0, 10);
   const parts: Part[] = [];
 
   for (const m of text.matchAll(FESTIVAL_RE)) {
-    const fest = FESTIVALS[m[2] as string];
+    const name = m[2] ?? '';
+    const fixed = SOLAR_HOLIDAYS[name];
+    const fest = fixed ?? FESTIVALS[name];
     if (!fest) continue;
-    const base = nextSolar(ctx.lunar, today, fest.month, fest.day, false, m[1] ? Number(m[1]) : undefined);
-    if (!base) continue;
     let shift = 0;
     let rule = fest.name;
     if (m[3]) {
@@ -58,6 +92,12 @@ export const extractFestival: Extractor = (n, ctx) => {
       shift = Number(m[4]) * (m[5] === '전' ? -1 : 1);
       rule += '.offset';
     }
+    const year = m[1] ? Number(m[1]) : undefined;
+    const from = addDays(today, -shift);
+    const base = fixed
+      ? fixedDate(fest.month, fest.day, from, year)
+      : nextSolar(ctx.lunar, from, fest.month, fest.day, false, year);
+    if (!base) continue;
     parts.push({
       kind: 'date',
       dates: [addDays(base, shift)],

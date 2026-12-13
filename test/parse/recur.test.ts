@@ -33,6 +33,9 @@ describe('반복 표현', () => {
     ['월, 수, 금마다', { freq: 'weekly', by_weekday: ['MO', 'WE', 'FR'] }],
     ['격주 목요일', { freq: 'weekly', interval: 2, by_weekday: ['TH'] }],
     ['2주마다 목요일', { freq: 'weekly', interval: 2, by_weekday: ['TH'] }],
+    ['3주일마다 월요일', { freq: 'weekly', interval: 3, by_weekday: ['MO'] }],
+    ['매월 첫 번째 월요일', { freq: 'monthly', by_set_pos: 1, by_weekday: ['MO'] }],
+    ['매달 2번째 주 수요일', { freq: 'monthly', by_set_pos: 2, by_weekday: ['WE'] }],
     ['평일마다', WEEKDAYS_ALL],
     ['주중 매일', WEEKDAYS_ALL],
     ['주말마다', { freq: 'weekly', by_weekday: ['SA', 'SU'] }],
@@ -58,6 +61,7 @@ describe('끝 조건 (기준 2026-12-12)', () => {
     ['매일 연말까지', { freq: 'daily', until: '2026-12-31' }],
     ['매일 올해까지', { freq: 'daily', until: '2026-12-31' }],
     ['매주 화요일 1월 15일까지', { freq: 'weekly', by_weekday: ['TU'], until: '2027-01-15' }],
+    ['매주 화요일 2028년 2월 29일까지', { freq: 'weekly', by_weekday: ['TU'], until: '2028-02-29' }],
     ['매주 화요일 10번', { freq: 'weekly', by_weekday: ['TU'], count: 10 }],
     ['매일 5회', { freq: 'daily', count: 5 }],
     ['매주 월요일 3번만', { freq: 'weekly', by_weekday: ['MO'], count: 3 }],
@@ -76,5 +80,6 @@ describe('끝 조건 (기준 2026-12-12)', () => {
     const text = '격주 목요일 9시 스탠드업 3월까지';
     const [p] = extractRecur({ text, corrections: [] }, ctx);
     expect(p).toMatchObject({ span: [0, text.length], reason: 'rule:recur.weekly,rule:recur.until' });
+    expect(p?.expressionSpans.map(([start, end]) => text.slice(start, end))).toEqual(['격주 목요일', '3월까지']);
   });
 });

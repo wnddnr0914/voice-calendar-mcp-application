@@ -4,7 +4,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseCsv } from 'csv-parse/sync';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RULES, type Candidate, type LunarPort } from '../../src/contracts';
+import { DEFAULT_RULES, type Candidate } from '../../src/contracts';
+import { createLunar } from '../../src/kr/lunar';
 import { parse } from '../../src/parse';
 
 interface Row {
@@ -19,16 +20,15 @@ interface Row {
 const DIR = join(process.cwd(), 'eval', 'utterances');
 const files = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.endsWith('.csv')).sort() : [];
 
-/** A3(createLunar)가 병합되기 전에는 변환을 모르는 대역을 쓴다(음력 행은 실패로 집계된다) */
-const lunar: LunarPort = { toSolar: () => null, toLunar: () => null, maxYear: 2050 };
+/** A3가 병합되어 실제 음력 변환(createLunar)을 쓴다 */
+const lunar = createLunar();
 
 /** D-44 해석기 단독 정확도 판정. 대상이 아니면 null */
 function judge(row: Row, cands: Candidate[]): boolean | null {
   if (row.expected_action === 'ask_week_start' || row.expected_action === 'ask_same_weekday') return cands.length >= 2;
   const target = row.expected_action.startsWith('create') || row.expected_action === 'update';
   if (!target || !row.expected_start) return null;
-  // 역산은 T3가 기준 일정으로 날짜를 채운 뒤 비교한다(D-03). 해석기 단독 정확도에서는 뺀다
-  if (row.expected_action === 'create_anchor') return null;
+  // D-44 문자 그대로: 역산(create_anchor)도 대상이다. 해석기는 기준 일정을 모르므로 날짜 없는 후보만 낸다
   if (cands.length !== 1) return false;
   const c = cands[0] as Candidate;
   const [date, rest = ''] = row.expected_start.split('T');
@@ -60,10 +60,16 @@ describeTable('해석기 단독 정확도 (eval/utterances)', () => {
     }
     const total = [...byCat.values()].reduce((a, s) => ({ ok: a.ok + s.ok, total: a.total + s.total }), { ok: 0, total: 0 });
     const accuracy = total.total ? total.ok / total.total : 1;
+    // 참고: 역산 행은 T3가 기준 일정으로 날짜를 채운 뒤 비교하므로(D-03) 뺀 값도 함께 적는다
+    const anchor = byCat.get('anchor') ?? { ok: 0, total: 0 };
+    const anchorRows = rows.filter((r) => r.expected_action === 'create_anchor' && r.expected_start).length;
+    const exOk = total.ok - Math.min(anchor.ok, anchorRows);
+    const exTotal = total.total - anchorRows;
     // eslint 규칙(no-console)은 src에만 걸린다. 측정 결과 출력은 명세 요구사항이다
     console.log(
       [...byCat.entries()].map(([cat, s]) => `${cat}: ${s.ok}/${s.total}`).join('\n') +
-        `\n전체: ${total.ok}/${total.total} (${(accuracy * 100).toFixed(1)}%)`,
+        `\n전체(D-44): ${total.ok}/${total.total} (${(accuracy * 100).toFixed(1)}%)` +
+        `\n참고(역산 ${anchorRows}행 제외): ${exOk}/${exTotal} (${((exOk / exTotal) * 100).toFixed(1)}%)`,
     );
     if (failures.length) console.log(`실패 행 (id, 기대, 실제 후보)\n${failures.join('\n')}`);
     expect(accuracy).toBeGreaterThanOrEqual(Number(process.env.PARSE_ACCURACY_MIN ?? 0));
