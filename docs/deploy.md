@@ -2,6 +2,8 @@
 
 운영은 `voice-calendar-mcp.voice-calendar-dev.workers.dev`, 평가는 `voice-calendar-mcp-eval.voice-calendar-dev.workers.dev`를 쓴다. 운영은 허용된 Google 계정의 기본 캘린더를 사용하고 평가 엔드포인트를 404로 응답한다. 평가는 아래 순서에서 별도의 테스트 캘린더를 지정한다.
 
+**운영 시연만 할 때**는 production의 KV 두 개와 필수 Secret 다섯 개, Google 웹 클라이언트의 운영 콜백만 준비한다. 아래 eval 명령과 6절은 생략한다. 평가 전용 캘린더와 EVAL_SECRET은 필요 없다. 로컬 release-workerd 검사는 두 환경의 dry-run 번들을 모두 사용하며 실제 평가 계정 없이 실행된다. workers.dev 하위 도메인이 다르면 콜백, 검사 주소와 커넥터 주소를 함께 바꾼다.
+
 ## 시작 전 확인 (PowerShell 7)
 
 릴리스 worktree에서 아래 명령을 실행한다. 로컬 검사에서 선택한 환경의 KV ID 두 개, 환경 간 KV 재사용 여부, 인증 모드, 로그 쿼리 보호 설정과 설치된 Wrangler의 지원 여부를 점검한다.
@@ -71,9 +73,17 @@ node scripts/deploy/check.mjs eval --kv-only
 # KV와 로컬 보안 설정이 확인된 뒤 실제 배포한다.
 node scripts/deploy/check.mjs production --offline
 if ($LASTEXITCODE -ne 0) { throw '로컬 배포 점검에서 차단 항목을 발견했습니다.' }
-npm run deploy -- --secrets-file $productionSecretFile
+npm.cmd run deploy -- --secrets-file $productionSecretFile
+if ($LASTEXITCODE -ne 0) { throw '운영 배포 실패' }
 node scripts/deploy/check.mjs production
-Invoke-RestMethod https://voice-calendar-mcp.voice-calendar-dev.workers.dev/health
+if ($LASTEXITCODE -ne 0) { throw '운영 설정 검사 실패' }
+$base = 'https://voice-calendar-mcp.voice-calendar-dev.workers.dev'
+$health = Invoke-RestMethod "$base/health"
+if ($health.ok -ne $true -or $health.auth_mode -ne 'oauth' -or $health.eval_mode -ne '0') { throw '운영 모드 오류' }
+if ((Invoke-WebRequest "$base/mcp" -SkipHttpErrorCheck).StatusCode -ne 401) { throw '인증 차단 오류' }
+if ((Invoke-WebRequest "$base/__eval/state" -Method Post -Body '{}' -ContentType 'application/json' -SkipHttpErrorCheck).StatusCode -ne 404) { throw '평가 경로 노출' }
+
+# 운영 시연은 여기서 5절로 이동한다. 아래는 별도 평가 배포용이다.
 
 node scripts/deploy/check.mjs eval --offline
 if ($LASTEXITCODE -ne 0) { throw '평가 환경 배포 점검에서 차단 항목을 발견했습니다.' }
@@ -119,6 +129,8 @@ I2는 Worker와 독립적으로 실행한다. `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT
 | 0:50–1:40 | “응.” 등록 완료 뒤 같은 제목·시각의 일정이 **한 건**인지 확인한다. “내일 치과 일정 언제야?”라고 말해 조회한다. |
 | 1:40–2:35 | “내일 치과 예약을 오후 네 시로 옮겨 줘.” 변경 시간을 읽어 주면 “응”이라고 답하고 캘린더의 시간을 확인한다. |
 | 2:35–3:00 | “방금 변경 되돌려 줘.” 오후 3시로 돌아왔는지 확인한다. |
+
+시각 선택을 시험하려면 “내일 세 시 아니면 네 시에 회의 잡아 줘”라고 말한다. 날짜는 한 번, 오후 3시와 4시는 각각 한 번 읽어야 한다. “내일 오후 네 시로 할게”처럼 날짜를 포함해 답한다. 서버는 독립 호출 사이에 선택 질문을 저장하지 않는다. 확인 문장의 날짜와 시각이 다르면 승인하지 않는다.
 
 승인한 뒤 오류가 나면 다시 등록하기 전에 캘린더를 한 번 조회한다. Calendar가 생성 뒤 오류를 보내는 경우 이 릴리스는 같은 POST를 자동 재전송하지 않는다. 같은 승인 토큰은 세션을 바꿔도 한 번만 처리된다. 두 번의 별도 승인에는 각각 쓰기가 실행될 수 있다.
 
