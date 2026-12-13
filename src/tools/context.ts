@@ -112,10 +112,17 @@ export async function buildValidationContext(input: BuildContextInput, deps: Dep
   const parseContext = { now, rules, explicit, lunar: deps.lunar };
   let candidates = utterance?.trim() ? parse(utterance, parseContext) : [];
   const target = target_matches?.length === 1 ? target_matches[0] : undefined;
-  if (action === 'update' && target && candidates.some(c => c.reason.includes('rule:combine.implicit_date'))) {
+  // P7은 날짜 없는 변경 명령에 빈 후보를 돌려준다. 새 등록의 답변이라면
+  // 변경 동사만 빼고 시각을 복원해 독립 호출에 임의의 날짜가 섞이지 않게 한다.
+  if (action === 'create' && utterance && !candidates.length) {
+    const answer = utterance.replace(/옮겨|옮기|바꿔|바꾸|변경|미뤄|미루|당겨|당기|늦춰|늦추|연기/g, ' ');
+    if (answer !== utterance) candidates = parse(answer, parseContext).filter(c => c.time);
+  }
+  if (action === 'update' && target && utterance && (!candidates.length || candidates.some(c => c.reason.includes('rule:combine.implicit_date')))) {
     // 수정에서 날짜를 생략한 시각은 이미 찾은 일정의 날짜를 기준으로 해석한다.
     const [year, month, day] = date(target.start).split('-');
-    candidates = parse(`${year}년 ${month}월 ${day}일 ${utterance}`, parseContext);
+    const resolved = parse(`${year}년 ${month}월 ${day}일 ${utterance}`, parseContext);
+    if (resolved.some(c => c.time)) candidates = resolved;
   }
   const corrected = Promise.all(candidates.map(async c => {
     const candidate: ValidationContext['parsed'][number] = {...c};

@@ -67,3 +67,11 @@ it('날짜 없는 수정 시각은 유일하게 선택된 일정 날짜로 다�
   expect(parse).toHaveBeenLastCalledWith('2026년 12월 15일 오후 4시', expect.any(Object));
   expect(ctx.parsed).toEqual([resolved]);
 });
+
+it('P7이 날짜 없는 이동을 빈 후보로 보내도 대상 날짜의 시각을 검증한다', async () => {
+  const {deps} = setup([]);
+  const resolved = {date:'2026-12-15', time:'16:00', ampm_assumed:false, confidence:1, reason:'rule:absolute.month_day'};
+  parse.mockReturnValueOnce([]).mockReturnValueOnce([resolved]);
+  const ctx = await build({action:'update', target_matches:[event(13,'판교')], utterance:'오후 네 시로 옮겨 줘'}, deps);
+  expect(ctx.parsed).toEqual([resolved]);
+});
