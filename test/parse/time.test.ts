@@ -69,6 +69,12 @@ const TIME_WORDS: [string, Brief[]][] = Object.entries(DEFAULT_RULES.time_words)
 
 const EXTRA: [string, Brief[]][] = [
   ['내일 오후 3시 회의', [t('15:00')]],
+  ['오전 12시 15분', [t('00:15')]],
+  ['오후 12시 15분', [t('12:15')]],
+  ['밤 1시', [t('01:00', false, true)]],
+  ['새벽 1시', [t('01:00')]],
+  ['30분 앞당겨 줘', []],
+  ['15분 늦춰 줘', []],
   ['새벽 12시', [t('00:00', false, true)]],
   ['24시', [t('00:00', false, true)]],
   ['10시30분', [t('10:30', true)]],
