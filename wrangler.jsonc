@@ -19,7 +19,7 @@
     "AUTH_MODE": "none",
     "EVAL_MODE": "0"
   },
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "redact_query_string": true },
   "env": {
     // 운영: OAuth 필수, 평가 모드 꺼짐
     "production": {
