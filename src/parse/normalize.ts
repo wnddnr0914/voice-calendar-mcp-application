@@ -67,6 +67,7 @@ function followOk(text: string, end: number, unit: string): boolean {
 /** `주`는 `주소`·`주말`·`이 주(이번 주)`와 헷갈리므로 기간 표현이 뒤따를 때만 바꾼다 */
 const DURATION_FOLLOW = /^(?:$| ?(?:뒤|후|전|간|동안|째|차|마다|씩|만|이내|이상|이하|정도|쯤|내|안|에)|[^\s가-힣])/;
 const durationFollow = (text: string, end: number): boolean => DURATION_FOLLOW.test(text.slice(end));
+const RELATIVE_WEEK_FOLLOW = /^ ?(?:전|뒤|후)(?=$|[^가-힣]|에|쯤|로)/;
 
 const DAY_WORDS: Record<string, number> = {
   하루: 1,
@@ -170,7 +171,8 @@ function matchSino(s: string, i: number): Hit | null {
     if (value < 1 || value > sinoMax(unit)) return null;
     if (numeral === '이') {
       // '이'는 지시어(이 주, 이 분, 이번)와 겹친다
-      if (spaced || unit === '번') return null;
+      if (unit === '번') return null;
+      if (spaced && !(unit.startsWith('주') && RELATIVE_WEEK_FOLLOW.test(s.slice(end)))) return null;
       if ((unit === '분' || unit === '주일') && !durationFollow(s, end)) return null;
     }
     if (unit === '주' ? !durationFollow(s, end) : !followOk(s, end, unit)) return null;
@@ -217,9 +219,10 @@ function convertNumerals(src: string): string {
 
 // ───────────────────────── 4. 정정 적용 (D-06) ─────────────────────────
 
-const MARKER = '(?:(?:아|어|음|앗)\\s)?(?:아\\s아니다|그게\\s아니라|다시\\s말해(?:서)?|아니다|아니고|아니|말고|정정)';
-/** 정정 표지어(연달아 나오면 하나로 본다). 뒤에 공백이 있어야 한다: `아니면`, `아닌`은 표지어가 아니다 */
-const MARKER_RE = new RegExp(`(?<=^|\\s)(?:${MARKER}[,.!]?\\s)+`);
+const MARKER = '(?:(?:아|어|음|앗)[,.!]?\\s+)?(?:아\\s아니다|그게\\s아니라|다시\\s말해(?:서)?|아니다|아니야|아니고|아니|말고|정정)';
+/** 뒤에 이어지는 말이 있는 독립 표지어만 처리한다. */
+const MARKER_RE = new RegExp('(?<![가-힣0-9])(?:' + MARKER + '(?:[,.!?]\\s*|\\s+))+(?=\\S)');
+const SAME_CLAUSE = /^ ?(?:에|엔|은|는)? ?$/;
 
 type PhraseKind = 'time' | 'month' | 'day' | 'week';
 
@@ -230,27 +233,67 @@ interface Phrase {
   text: string;
 }
 
-/**
- * 단위 구. 요일 단어·오늘/내일/모레/글피는 'N일'과 같은 '날' 종류로 본다
- * (`내일 아니 수요일` → `수요일`).
- */
+/** 날짜·시각의 단위 구. 시간대가 명시되면 해당 시각과 한 구로 읽는다. */
 const PHRASE_RE =
-  /(?<!\d)(\d{1,2}시(?!간)(?: ?\d{1,2}분| ?반)?)|(?<!\d)(\d{1,2}월)(?!요일)|(?<!\d)(\d{1,2}일)|(?<!\d)(\d{1,2}주)(?!일)|(?<![가-힣])([월화수목금토일]요일|오늘|내일|모레|글피)/g;
+  /(?<time>(?<![가-힣])(?:오전|오후|아침|새벽|낮|저녁|밤)(?: ?\d{1,2}시(?!간)(?: ?\d{1,2}분| ?반)?|(?![가-힣]))|(?<!\d)\d{1,2}시(?!간)(?: ?\d{1,2}분| ?반)?|(?<![가-힣])(?:정오|자정))|(?<month>(?<!\d)(?:\d{4}년 ?)?\d{1,2}월(?!요일))|(?<day>(?<!\d)\d{1,2}일|(?<![가-힣])(?:(?:다다음|이번|다음|지난|저번) ?주 ?)?[월화수목금토일](?:요일|욜)|(?<![가-힣])(?:오늘|내일|모레|글피))|(?<week>(?<!\d)\d{1,2}주(?:일)?)/g;
+const MERIDIEM = /^(?:오전|오후|아침|새벽|낮|저녁|밤) ?/;
+const WEEK_PREFIX = /^(?:다다음|이번|다음|지난|저번) ?주 ?/;
+const BARE_WEEKDAY = /^[월화수목금토일](?:요일|욜)$/;
 
 function phrases(s: string): Phrase[] {
-  const found: Phrase[] = [];
-  for (const m of s.matchAll(PHRASE_RE)) {
-    const kind: PhraseKind = m[1] ? 'time' : m[2] ? 'month' : m[4] ? 'week' : 'day';
-    found.push({ kind, start: m.index, end: m.index + m[0].length, text: m[0] });
-  }
-  return found;
+  return [...s.matchAll(PHRASE_RE)].map((m) => {
+    const kind: PhraseKind = m.groups?.time ? 'time' : m.groups?.month ? 'month' : m.groups?.week ? 'week' : 'day';
+    return { kind, start: m.index, end: m.index + m[0].length, text: m[0] };
+  });
 }
 
-/** 표지어 기준으로 왼쪽의 같은 종류 마지막 단위 구를 오른쪽 첫 단위 구로 바꾼다(D-06) */
+/** 새 표현에서 생략된 시간대·주 범위는 이전 표현의 해당 부분을 유지한다. */
+function replacedRange(left: Phrase, right: Phrase): Phrase {
+  let { start, end } = left;
+  if (left.kind === 'time') {
+    const before = MERIDIEM.exec(left.text)?.[0];
+    const after = MERIDIEM.exec(right.text)?.[0];
+    if (before && !after && /^\d/.test(right.text) && before.length < left.text.length) {
+      start += before.length;
+    } else if (before && after === right.text) {
+      end = start + before.trimEnd().length;
+    }
+  } else if (left.kind === 'day' && BARE_WEEKDAY.test(right.text)) {
+    start += WEEK_PREFIX.exec(left.text)?.[0].length ?? 0;
+  }
+  return { ...left, start, end, text: left.text.slice(start - left.start, end - left.start) };
+}
+
+/** 한 정정 구에서 함께 다시 말한 날짜와 시각도 각각 교체한다. */
+function correctClause(left: string, right: string, region: string, corrections: Correction[]): string {
+  const leftParts = phrases(left);
+  const edits: { part: Phrase; to: string }[] = [];
+  const kinds = new Set<PhraseKind>();
+  let end = 0;
+  for (const part of phrases(region)) {
+    if ((edits.length && !SAME_CLAUSE.test(region.slice(end, part.start))) || kinds.has(part.kind)) break;
+    const previous = leftParts.findLast((candidate) => candidate.kind === part.kind);
+    if (!previous) break;
+    const range = replacedRange(previous, part);
+    let to = edits.length ? part.text : collapse(region.slice(0, part.end));
+    if (part.kind === 'time' && MERIDIEM.exec(part.text)?.[0] === part.text && /^\d/.test(previous.text)) {
+      to += ' ' + previous.text;
+    }
+    corrections.push({ from: range.text, to });
+    edits.push({ part: range, to });
+    kinds.add(part.kind);
+    end = part.end;
+  }
+  let corrected = left;
+  for (const { part, to } of edits.sort((a, b) => b.part.start - a.part.start)) {
+    corrected = corrected.slice(0, part.start) + to + corrected.slice(part.end);
+  }
+  return collapse(corrected + ' ' + right.slice(end));
+}
+
 function applyCorrections(input: string): Normalized {
   const corrections: Correction[] = [];
   let text = input;
-  // 표지어는 매번 하나씩 사라지므로 반복은 표지어 수만큼만 돈다
   for (;;) {
     const m = MARKER_RE.exec(text);
     if (!m) break;
@@ -258,15 +301,7 @@ function applyCorrections(input: string): Normalized {
     const right = text.slice(m.index + m[0].length);
     const nextMarker = MARKER_RE.exec(right);
     const region = nextMarker ? right.slice(0, nextMarker.index) : right;
-    const r = phrases(region)[0];
-    const l = r ? phrases(left).filter((p) => p.kind === r.kind).pop() : undefined;
-    if (!r || !l) {
-      text = collapse(`${left} ${right}`);
-      continue;
-    }
-    const to = collapse(right.slice(0, r.end));
-    corrections.push({ from: l.text, to });
-    text = collapse(`${left.slice(0, l.start)}${to}${left.slice(l.end)} ${right.slice(r.end)}`);
+    text = correctClause(left, right, region, corrections);
   }
   return { text, corrections };
 }
