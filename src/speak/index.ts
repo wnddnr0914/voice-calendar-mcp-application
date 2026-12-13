@@ -93,7 +93,12 @@ function issue(i: Issue): string {
       return `${d.stated_day}일은 ${day}이에요. ${d.stated_day}일 ${day}과 ${Number(b.slice(8,10))}일 ${weekday(b)} 중 어느 날인가요?`;
     }
     case 'PARSER_DISAGREE':
+      if (d.lunar_required) return '매년 음력으로 등록하려면 음력 몇 월 며칠인지 알려 주세요.';
+      if (d.reason === 'other' && a.includes('T') && b.includes('T') && a.slice(11) !== b.slice(11)) {
+        return `${when(a)}인가요, ${when(b)}인가요?`;
+      }
       switch (d.reason) {
+        case 'month_end': return '매달 마지막 날 반복은 지원하지 않아요. 이번 달만 등록할까요?';
         case 'week_start': return `다음 주를 월요일부터 세면 ${date(a)}, 일요일부터 세면 ${date(b)}이에요. 어느 날인가요?`;
         case 'same_weekday': return `오늘인가요, 다음 주 ${weekday(b || a)}인가요?`;
         case 'ampm': return `오전 ${d.hour}시인가요, 오후 ${d.hour}시인가요?`;
