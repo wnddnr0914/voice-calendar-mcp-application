@@ -34,18 +34,18 @@ it('확인 토큰 형식, TTL 및 한 번만 소비', async () => {
   expect(await tokens().consume(token)).toEqual({ ok: false, reason: 'not_found' });
 });
 
-it('301초 후에는 KV에 남은 값도 만료 처리한다', async () => {
+it('300초가 되면 KV에 남은 값도 만료 처리한다', async () => {
   const { tokens, advance } = setup();
   const { token } = await tokens().issue(action);
-  advance('2026-12-01T12:05:01+09:00');
+  advance('2026-12-01T12:05:00+09:00');
   expect(await tokens().consume(token)).toEqual({ ok: false, reason: 'expired' });
 });
 
-it('다른 사용자가 소비하면 거절하고 삭제한다', async () => {
-  const { tokens, data } = setup();
+it('다른 사용자가 소비를 요청해도 발급받은 사용자의 토큰을 보존한다', async () => {
+  const { tokens } = setup();
   const { token } = await tokens().issue(action);
   expect(await tokens('other').consume(token)).toEqual({ ok: false, reason: 'tampered' });
-  expect(data.size).toBe(0);
+  expect(await tokens().consume(token)).toEqual({ ok: true, action });
 });
 
 it('중첩 키 순서와 undefined는 해시에 영향을 주지 않고 내용 변조는 거절한다', async () => {

@@ -35,7 +35,6 @@ export function createTokenStore(kv: KvStore, clock: Clock, userId: string): Tok
       const key = 'tok:' + token;
       const raw = await kv.get(key);
       if (raw === null) return { ok: false, reason: 'not_found' };
-      await kv.delete(key);
       const invalid = { ok: false, reason: 'tampered' } as const;
       let record;
       try {
@@ -43,10 +42,12 @@ export function createTokenStore(kv: KvStore, clock: Clock, userId: string): Tok
       } catch {
         return invalid;
       }
-      const issued = Date.parse(record?.issued_at);
+      if (record?.user_id !== userId) return invalid;
+      await kv.delete(key);
+      const issued = Date.parse(record.issued_at);
       if (!Number.isFinite(issued) || !record.action) return invalid;
-      if (issued + tokenTTL * 1000 < Date.parse(clock.now())) return { ok: false, reason: 'expired' };
-      if (record.user_id !== userId || record.hash !== await hash(record.action)) return invalid;
+      if (issued + tokenTTL * 1000 <= Date.parse(clock.now())) return { ok: false, reason: 'expired' };
+      if (record.hash !== await hash(record.action)) return invalid;
       return { ok: true, action: record.action };
     },
   };
