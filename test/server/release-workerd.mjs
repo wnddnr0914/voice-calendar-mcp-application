@@ -226,6 +226,13 @@ await usingWorker('production', async ({ request, connect, fake, mf }) => {
   assert.equal((await alpha.call('confirm', { confirm_token: repeated.confirm_token })).data.error_code, 'E_TOKEN_NOT_FOUND');
   assert.equal((await alpha.call('list_events', { from, to, query: 'fixture repeat' })).data.total, 3);
   assert.equal(fake.writes().length, 5);
+  fake.rejectCalendar(403);
+  const refused = await alpha.call('list_events', { from, to });
+  assert.equal(refused.data.error_code, 'E_CALENDAR');
+  assert.equal(refused.data.reason, 'calendar_scope');
+  assert.match(refused.speak, /다시 연결/);
+  assert.doesNotMatch(JSON.stringify(refused), /private diagnostic/);
+  assert.equal(fake.writes().length, 5);
   fake.rejectCalendar();
   assert.equal((await alpha.call('list_events', { from, to })).data.error_code, 'E_AUTH');
 });

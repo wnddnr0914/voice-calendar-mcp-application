@@ -46,7 +46,7 @@ export function fakeServices() {
       const params = new URLSearchParams(await request.text());
       const id = params.get('code');
       if (!['alpha', 'beta', 'outsider'].includes(id)) return Response.json({}, { status: 400 });
-      return Response.json({ access_token: 'mock-google-' + id, refresh_token: 'mock-refresh-' + id, expires_in: 3600 });
+      return Response.json({ access_token: 'mock-google-' + id, scope: 'openid email https://www.googleapis.com/auth/calendar.events', refresh_token: 'mock-refresh-' + id, expires_in: 3600 });
     }
 
     const account = /^Bearer mock-google-(alpha|beta|outsider)$/.exec(access)?.[1];
@@ -57,6 +57,7 @@ export function fakeServices() {
 
     const route = /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/.exec(url.pathname);
     if (url.origin !== 'https://www.googleapis.com' || !route) return new Response(null, { status: 501 });
+    if (calendarAuthFailure === 403) return Response.json({error:{details:[{reason:'ACCESS_TOKEN_SCOPE_INSUFFICIENT'}],message:'private diagnostic'}}, {status:403});
     if (calendarAuthFailure) return new Response(null, { status: 401 });
     const calendar = eventsFor(account, decodeURIComponent(route[1]));
     const id = route[2] ? decodeURIComponent(route[2]) : null;
@@ -94,6 +95,6 @@ export function fakeServices() {
   return {
     outboundService, requests, eventsFor, accountEmail,
     writes: () => requests.filter(({ origin, method }) => origin === 'https://www.googleapis.com' && method !== 'GET'),
-    rejectCalendar: () => { calendarAuthFailure = true; },
+    rejectCalendar: (status = 401) => { calendarAuthFailure = status; },
   };
 }

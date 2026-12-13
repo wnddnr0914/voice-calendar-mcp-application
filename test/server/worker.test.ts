@@ -133,7 +133,7 @@ it('links Google OAuth to a provider grant using mocked Google responses', async
     COOKIE_ENCRYPTION_KEY: 'fake-cookie-key', TOKEN_ENC_KEY: btoa('x'.repeat(32)), ALLOWED_EMAILS: fakeEmail,
   });
   const fetch = vi.fn<typeof globalThis.fetch>()
-    .mockResolvedValueOnce(Response.json({ access_token: 'mock-google-access', refresh_token: 'mock-google-refresh', expires_in: 3600 }))
+    .mockResolvedValueOnce(Response.json({ access_token: 'mock-google-access', scope: 'openid email https://www.googleapis.com/auth/calendar.events', refresh_token: 'mock-google-refresh', expires_in: 3600 }))
     .mockResolvedValueOnce(Response.json({ email: fakeEmail, email_verified: true }));
   vi.stubGlobal('fetch', fetch);
 

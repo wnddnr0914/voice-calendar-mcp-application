@@ -21,6 +21,7 @@ import {
 import { createDeps, logAgentError, logTool, nowSeoul, type SessionProps } from './deps';
 import { createTokenStore } from './store';
 import { TOOL_DESCRIPTIONS } from './tool-descriptions';
+import { calendarGuidance } from './speak/calendar';
 import { TOOLS } from './tools';
 
 /** S1이 준비되기 전에도 쓸 수 있는 고정 오류 문장 (D-21) */
@@ -56,7 +57,7 @@ export async function runTool(tool: ToolDef, rawInput: unknown, deps: Deps | (()
     } catch (err) {
       if (err instanceof NotImplementedError) result = notImplementedResult(err.wp);
       else if (err instanceof ToolFailure)
-        result = { status: 'error', speak: ERROR_SPEAK[err.code], data: { error_code: err.code } };
+        result = calendarGuidance(err) ?? { status: 'error', speak: ERROR_SPEAK[err.code], data: { error_code: err.code } };
       else result = { status: 'error', speak: ERROR_SPEAK.E_INTERNAL, data: { error_code: 'E_INTERNAL' } };
     }
   }
