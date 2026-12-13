@@ -142,3 +142,79 @@ describe('평가 발화의 서비스 수준 검증', () => {
     expect(matches[0]).toMatchObject(wanted);
   });
 });
+
+describe('스마트폰 시연 발화와 오등록 방지', () => {
+  const demo = () => scenario({ ...row('e3-036'), now: '2026-12-09T09:00+09:00' });
+  const at = (t: string) => '2026-12-' + t + ':00+09:00';
+  it.each([
+    ['내일 오후 세 시에 치과 예약 잡아 줘', '10T15:00', '10T14:00'],
+    ['오후 세 시 아니 네 시', '09T16:00', '09T15:00'],
+    ['오전 열 시 아니 오후 세 시', '09T15:00', '09T10:00'],
+    ['세 시부터 네 시까지 회의', '09T15:00', '09T16:00'],
+  ])('%s', async (utterance, correct, wrong) => {
+    const { run, calendar } = demo();
+    const before = calendar.snapshot();
+    const prepare = (t: string) => run('prepare_event', { title: '시연', utterance, start: at(t) });
+    const rejected = await prepare(wrong);
+    expect(rejected.status).toBe('blocked');
+    expect(rejected.confirm_token).toBeUndefined();
+    const result = await prepare(correct);
+    expect(result.status).toBe('needs_confirmation');
+    expect(result.event?.start).toBe(at(correct));
+    if (utterance.includes('까지')) expect(result.event?.end).toBe(at('09T16:00'));
+    expect(calendar.snapshot()).toEqual(before);
+  });
+
+  it.each([
+    ['이번 주말 세 시에 약속', '12T15:00', /토요일.*일요일/, undefined],
+    ['오전 열두 시에 일정', '10T00:00', /밤 12시.*낮 12시/, undefined],
+    ['세 시 십 분 전', '09T14:50', /3시 10분.*2시 50분/, undefined],
+    ['매달 마지막 날 일정', '31T15:00', /마지막 날/, {freq:'monthly', by_month_day:31}],
+    ['매년 음력 생일', '09T15:00', /음력/, {freq:'yearly'}],
+  ] as const)('%s', async (utterance, t, question, recurrence) => {
+    const { run, calendar } = demo();
+    const before = calendar.snapshot();
+    const result = await run('prepare_event', {title:'시연', start:at(t), utterance, recurrence});
+    expect(result.status).toBe('blocked');
+    expect(result.confirm_token).toBeUndefined();
+    expect(result.speak).toMatch(question);
+    expect(calendar.snapshot()).toEqual(before);
+  });
+
+  it('내일 세 시 아니면 네 시에 회의 잡아 줘', async () => {
+    const { run, calendar } = demo();
+    const before = calendar.snapshot();
+    const prepare = (utterance:string) => run('prepare_event', {title:'시연', start:at('10T16:00'), utterance});
+    const result = await prepare('내일 세 시 아니면 네 시에 회의 잡아 줘');
+    expect(result.speak).toBe('12월 10일 목요일 오후 3시인가요, 오후 4시인가요?');
+    expect(result.status).toBe('blocked');
+    expect(result.confirm_token).toBeUndefined();
+    const short = await prepare('네 시로 할게');
+    expect(short.status).toBe('blocked');
+    expect(short.confirm_token).toBeUndefined();
+    const selected = await prepare('내일 오후 네 시로 할게');
+    expect(selected.status).toBe('needs_confirmation');
+    expect(calendar.snapshot()).toEqual(before);
+    expect((await run('confirm',{confirm_token:selected.confirm_token})).status).toBe('ok');
+    expect(calendar.all().filter(e=>e.title==='시연').map(e=>e.start)).toEqual([at('10T16:00')]);
+  });
+
+  it('기존 일정 시각 변경과 역산', async () => {
+    const { run, calendar } = demo();
+    const before = calendar.snapshot();
+    const move = (t:string) => run('prepare_update', {target:{event_id:'budget-review'},
+      changes:{start:at(t)}, utterance:'예산 검토를 오후 네 시로 옮겨 줘', scope:'this'});
+    for (const t of ['17T17:00','18T16:00']) {
+      const result = await move(t);
+      expect(result.status).toBe('blocked');
+      expect(result.confirm_token).toBeUndefined();
+    }
+    expect(await move('17T16:00')).toMatchObject({status:'needs_confirmation',event:{start:at('17T16:00')}});
+    expect(await run('prepare_update',{target:{event_id:'weekly-mtg'},changes:{shift_min:60},scope:'this',
+      utterance:'주간 회의 한 시간 뒤로 미뤄 줘'})).toMatchObject({status:'needs_confirmation',event:{start:at('17T11:00')}});
+    expect(await run('prepare_event',{title:'준비 회의',utterance:'분기 발표 이 주 전에 준비 회의',
+      anchor:{query:'분기 발표',offset:'-P14D',keep_time:true}})).toMatchObject({
+      status:'needs_confirmation',event:{start:'2027-01-07T14:00:00+09:00'}});
+    expect(calendar.snapshot()).toEqual(before);
+  });
+});
