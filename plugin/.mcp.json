@@ -2,7 +2,7 @@
   "mcpServers": {
     "voice-calendar": {
       "type": "http",
-      "url": "https://voice-calendar-mcp.REPLACE-ME.workers.dev/mcp"
+      "url": "https://voice-calendar-mcp.voice-calendar-dev.workers.dev/mcp"
     }
   }
 }
