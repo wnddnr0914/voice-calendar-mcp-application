@@ -5,7 +5,7 @@
   "name": "voice-calendar-mcp",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
   "durable_objects": {
     "bindings": [{ "name": "MCP_OBJECT", "class_name": "VoiceCalendarMCP" }]
   },
