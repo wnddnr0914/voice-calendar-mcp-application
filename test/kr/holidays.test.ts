@@ -1,7 +1,10 @@
 // A2 공휴일 테스트 (D-17, D-33). 가짜 fetch·메모리 KV·고정 Clock(F1 전이라 테스트 안의 최소 가짜)
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { join, resolve } from 'node:path';
+import { convertV4MiniflareOptions, Miniflare, Response as WorkerdResponse } from 'miniflare';
+import ts from 'typescript';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { unstable_readConfig } from 'wrangler';
 import type { KvStore } from '../../src/contracts';
 import { createFixtureHolidays, createHolidayService, parseHolidayResponse } from '../../src/kr/holidays';
 
@@ -206,5 +209,98 @@ describe('createFixtureHolidays', () => {
   });
   it('범위 밖이면 빈 목록', async () => {
     expect(await createFixtureHolidays(list).between('2027-03-01', '2027-03-31')).toEqual({ holidays: [], failed: false });
+  });
+});
+
+// 운영 회귀: workerd는 redirect: 'error'를 fetch_redirect_error 플래그 없이 거부한다(Node 가짜 fetch로는 안 잡힘).
+// wrangler.jsonc의 플래그로 실제 workerd를 띄우고, 바깥 요청은 Miniflare outboundService의 로컬 가짜만 받는다.
+const ROOT = resolve(__dirname, '../..');
+const readEnvConfig = (env: string) => unstable_readConfig({ config: join(ROOT, 'wrangler.jsonc'), env });
+
+describe('wrangler 설정: 배포 환경 모두 fetch_redirect_error', () => {
+  it.each(['production', 'eval'])('%s', (env) => {
+    expect(readEnvConfig(env).compatibility_flags).toContain('fetch_redirect_error');
+  });
+});
+
+describe('createHolidayService: workerd 런타임', () => {
+  const API_ORIGIN = 'https://apis.data.go.kr';
+  const REDIRECTED = API_ORIGIN + '/redirected';
+  let mode: 'json' | 'redirect' = 'json';
+  const outbound: string[] = [];
+  let mf: Miniflare;
+
+  // 가짜 공휴일 API. 리디렉션 목적지도 정상 JSON을 줘서, 리디렉션을 따라가면 테스트가 실패하게 한다.
+  function outboundService(request: Request): WorkerdResponse {
+    const url = new URL(request.url);
+    outbound.push(url.origin + url.pathname);
+    if (url.origin !== API_ORIGIN) return new WorkerdResponse(null, { status: 501 });
+    if (mode === 'redirect' && url.href !== REDIRECTED) {
+      return new WorkerdResponse(null, { status: 302, headers: { Location: REDIRECTED } });
+    }
+    return new WorkerdResponse(JSON.stringify(ONE), { headers: { 'Content-Type': 'application/json' } });
+  }
+
+  // 공휴일 모듈을 타입만 지워 그대로 올린다. 기본 fetch(전역)를 쓰도록 opts.fetch는 넘기지 않는다.
+  const holidaysJs = ts.transpileModule(readFileSync(join(ROOT, 'src/kr/holidays.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const entryJs = `
+    import { createHolidayService } from './holidays.js';
+    export default {
+      async fetch() {
+        const data = new Map();
+        const kv = {
+          get: async (k) => data.get(k) ?? null,
+          put: async (k, v) => void data.set(k, v),
+          delete: async (k) => void data.delete(k),
+        };
+        const service = createHolidayService({ kv, serviceKey: 'mock-key', clock: { now: () => '2026-12-12T09:00:00+09:00' } });
+        const result = await service.between('2026-12-01', '2026-12-31');
+        return Response.json({ ...result, cached: [...data.keys()] });
+      },
+    };`;
+
+  beforeAll(async () => {
+    const config = readEnvConfig('production');
+    const dir = join(ROOT, '.wrangler', 'holidays-workerd');
+    mf = new Miniflare(convertV4MiniflareOptions({
+      telemetry: { enabled: false },
+      workers: [{
+        name: 'holidays-workerd',
+        modules: [
+          { type: 'ESModule', path: join(dir, 'entry.mjs'), contents: entryJs },
+          { type: 'ESModule', path: join(dir, 'holidays.js'), contents: holidaysJs },
+        ],
+        compatibilityDate: config.compatibility_date,
+        compatibilityFlags: config.compatibility_flags,
+        outboundService,
+      }],
+    }));
+    await mf.ready;
+  }, 60_000);
+  afterAll(async () => {
+    await mf?.dispose();
+  });
+
+  async function between(next: typeof mode) {
+    mode = next;
+    outbound.length = 0;
+    const res = await mf.dispatchFetch('http://localhost/');
+    return (await res.json()) as { holidays: unknown[]; failed: boolean; cached: string[] };
+  }
+
+  it('정상 JSON → 공휴일 반환, 캐시', async () => {
+    expect(await between('json')).toEqual({
+      holidays: [{ date: '2026-12-25', name: '기독탄신일', substitute: false }],
+      failed: false,
+      cached: ['hol:2026-12'],
+    });
+    expect(outbound).toEqual([API_ORIGIN + '/B090041/openapi/service/SpcdeInfoService/getRestDeInfo']);
+  });
+
+  it('3xx 리디렉션 → 따라가지 않고 failed, 캐시 없음', async () => {
+    expect(await between('redirect')).toEqual({ holidays: [], failed: true, cached: [] });
+    expect(outbound).toEqual([API_ORIGIN + '/B090041/openapi/service/SpcdeInfoService/getRestDeInfo']);
   });
 });
