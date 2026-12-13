@@ -100,7 +100,9 @@ if (existsSync('test/fakes/index.ts') && existsSync('src/parse/combine.ts') && e
     const {deps}=await setup({travel:[{from:'본사',to:'판교',minutes:50,mode:'car'}]});
     await deps.calendar.insert({title:'회의',location:'본사',start:'2026-12-15T14:00:00+09:00',end:'2026-12-15T14:40:00+09:00'});
     const result=await prepare(deps);
-    expect(result.issues?.find(i=>i.code==='TRAVEL_TIGHT')?.alternatives).toHaveLength(2);
+    const alternatives = result.issues?.find(i => i.code === 'TRAVEL_TIGHT')?.alternatives;
+    expect(alternatives).toHaveLength(2);
+    expect(alternatives?.[0]).toBe('2026-12-15T15:30:00+09:00');
     expect(result.speak).toContain('그대로 등록할까요?');
   });
 }

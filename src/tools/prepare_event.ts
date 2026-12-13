@@ -46,10 +46,10 @@ function alternatives(ctx:ValidationContext, issues:Issue[]) {
   if (!first || !targets.length) return;
   const from = day(first.start)+'T00:00:00+09:00';
   const location = ctx.proposed?.location;
-  const times = freeSlots({
-    from, to:shift(from,1440), not_before:ctx.now, rules:ctx.rules, day_events:ctx.day_events,
-    duration_min:(Date.parse(first.end)-Date.parse(first.start))/60000, location,
-    travel_min(a,b) {
+  const duration = (Date.parse(first.end) - Date.parse(first.start)) / 60000;
+  const query = {
+    not_before: ctx.now, rules: ctx.rules, day_events: ctx.day_events, duration_min: duration, location,
+    travel_min(a: string, b: string) {
       for (const side of ['before','after'] as const) {
         const gap=ctx.travel[side];
         if (!gap?.ok) continue;
@@ -59,9 +59,19 @@ function alternatives(ctx:ValidationContext, issues:Issue[]) {
       }
       return undefined;
     },
-  });
-  const distance = (t:string)=>Math.abs(Date.parse(t)-Date.parse(first.start));
-  const closest = times.sort((a,b)=>distance(a)-distance(b)).slice(0,2);
+  };
+  const distance = (time: string) => Math.abs(Date.parse(time) - Date.parse(first.start));
+  // S2는 범위 앞쪽부터 최대 3개를 반환한다. 시작 후보를 먼저 거리순으로 검사한다.
+  const starts = Array.from({ length: 48 }, (_, i) => shift(from, i * 30))
+    .sort((a, b) => distance(a) - distance(b));
+  const dayEnd = shift(from, 1440);
+  const closest: string[] = [];
+  for (const start of starts) {
+    const end = shift(start, duration);
+    if (end > dayEnd || freeSlots({ ...query, from: start, to: end })[0] !== start) continue;
+    closest.push(start);
+    if (closest.length === 2) break;
+  }
   for (const issue of targets) issue.alternatives = closest;
 }
 
