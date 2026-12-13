@@ -18,11 +18,21 @@ const FESTIVALS: Record<string, { name: string; month: number; day: number }> = 
   정월대보름: { name: 'daeboreum', month: 1, day: 15 },
   대보름: { name: 'daeboreum', month: 1, day: 15 },
   단오: { name: 'dano', month: 5, day: 5 },
+  칠석: { name: 'chilseok', month: 7, day: 7 },
+  부처님오신날: { name: 'buddha', month: 4, day: 8 },
+  '부처님 오신 날': { name: 'buddha', month: 4, day: 8 },
+  석가탄신일: { name: 'buddha', month: 4, day: 8 },
 };
 
 // 양력 날짜가 고정된 공휴일·기념일 이름. 대체 공휴일이나 연휴 기간은 HolidayPort가 맡는다.
 const SOLAR_HOLIDAYS: Record<string, { name: string; month: number; day: number }> = {
   신정: { name: 'new_year', month: 1, day: 1 },
+  '새해 첫날': { name: 'new_year', month: 1, day: 1 },
+  노동절: { name: 'labor_day', month: 5, day: 1 },
+  '근로자의 날': { name: 'labor_day', month: 5, day: 1 },
+  어버이날: { name: 'parents_day', month: 5, day: 8 },
+  '스승의 날': { name: 'teachers_day', month: 5, day: 15 },
+  제헌절: { name: 'constitution_day', month: 7, day: 17 },
   삼일절: { name: 'independence_movement', month: 3, day: 1 },
   '3·1절': { name: 'independence_movement', month: 3, day: 1 },
   어린이날: { name: 'childrens_day', month: 5, day: 5 },

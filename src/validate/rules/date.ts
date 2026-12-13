@@ -93,11 +93,49 @@ const weekdayMismatchRule = rule(weekdayMismatch);
 const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean =>
   a !== undefined && b !== undefined && a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** 해석기가 날짜를 말하지 않은 시각에 오늘·내일을 채운 후보(D-42 implicit_date) */
+const isImplicitDate = (c: { reason: string } | undefined): boolean =>
+  c !== undefined && c.reason.split(',').includes('rule:combine.implicit_date');
+
+/** 한 날짜에 서로 다른 시각 후보가 둘 이상이면 고르게 한다(data.reason 'time') */
+function timeChoice(ctx: ValidationContext): Issue | null {
+  const timed = ctx.parsed.filter((c) => c.date !== undefined && c.time !== undefined);
+  const dates = new Set(timed.map((c) => c.date));
+  const times = [...new Set(timed.map((c) => c.time as string))];
+  if (dates.size !== 1 || times.length < 2) return null;
+  const date = [...dates][0] as IsoDate;
+  return {
+    code: 'PARSER_DISAGREE',
+    severity: 'block',
+    detail: '같은 날 시각 후보가 여럿',
+    candidates: times.map((t) => `${date}T${t}`),
+    data: { reason: 'time', date, times },
+  };
+}
+
 /** D-03: 해석기 후보와 모델 값 비교 */
 const parserDisagree = rule((ctx) => {
   if (noUtterance(ctx) || ctx.parsed.length === 0) return null;
   if (weekdayMismatch(ctx)) return null; // 질문은 하나만
   const first = kst((ctx.occurrences[0] as { start: string }).start);
+
+  // 같은 날짜에 사용자가 말한 시각 후보가 둘 이상(`세 시 아니면 네 시`, `오전 12시`, `3시 10분 전`):
+  // 모델이 그중 하나를 골랐어도 사용자가 고르기 전에는 확인 단계로 넘기지 않는다.
+  // 정정(`세 시 아니 네 시`)과 구간(`세 시부터 네 시까지`)은 해석기가 후보 하나로 내므로 여기에 오지 않는다.
+  const choice = timeChoice(ctx);
+  if (choice) return choice;
+
+  // 음력 날짜를 말했는데 모델이 음력 묶음(lunar) 대신 양력 반복으로 보냈으면 해마다 날짜가 틀어진다
+  const lunarCandidates = ctx.parsed.filter((c) => c.lunar !== undefined && c.date !== undefined);
+  if (lunarCandidates.length > 0 && ctx.lunar === undefined && (ctx.model_occurrence_dates?.length ?? 0) > 1) {
+    return {
+      code: 'PARSER_DISAGREE',
+      severity: 'block',
+      detail: '음력 날짜를 양력 반복으로 보냄',
+      candidates: lunarCandidates.map((c) => c.date as string),
+      data: { reason: 'mismatch' },
+    };
+  }
 
   // 반복: 앞 12회 날짜가 같은 후보가 하나라도 있으면 통과
   const recurring = ctx.parsed.filter((c) => c.occurrence_dates !== undefined);
@@ -125,6 +163,9 @@ const parserDisagree = rule((ctx) => {
   }
 
   if (dated.some((c) => c.date === first.date && (c.time === undefined || c.time === first.time))) return null;
+  // 날짜를 말하지 않은 시각(`세 시로 할게`)의 날짜는 해석기가 오늘·내일로 채운 추정이다. 시각이 같으면 통과
+  // (고르는 질문에 시각만 답한 경우. 확인 문장이 언제나 날짜와 요일을 읽는다)
+  if (dated.length === 1 && isImplicitDate(dated[0]) && dated[0]?.time === first.time) return null;
   const c = dated[0] as (typeof dated)[number];
   if (c.date === first.date && c.time !== undefined && c.ampm_assumed) {
     const [h, m] = c.time.split(':').map(Number) as [number, number];

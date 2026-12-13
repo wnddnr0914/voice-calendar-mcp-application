@@ -30,6 +30,8 @@ const WD_GROUP = `(${WD}(?:(?:, ?| |랑 ?|이랑 ?|하고 ?|와 ?|과 ?)?${WD})*
 /** 요일 묶음 뒤에 다른 낱말이 붙으면 요일이 아니다(`금요일 일정`의 `일`) */
 const WD_END = '(?=$|[^가-힣]|마다|에|엔|은|는|도|까지|부터|로)';
 
+/** `월요일부터 금요일까지 매일`: 요일 범위의 매주 반복. 반복 낱말이 없으면 여러 날 일정이라 반복이 아니다 */
+const WEEKDAY_RANGE_RE = /(?<![가-힣])([월화수목금토일])요일 ?부터 ?([월화수목금토일])요일 ?까지 ?(?:매일|매주|마다)/;
 const WEEKDAYS_RE = /(?<![가-힣])(?:평일 ?마다|주중 ?매일|평일 ?매일|매주 ?평일)/;
 const WEEKEND_RE = /(?<![가-힣])(?:주말 ?마다|매주 ?주말)/;
 const MONTHLY_POS_RE = /(?<![가-힣])(?:매달|매월) ?(첫 ?번째|[1-4] ?번째|첫째|첫|둘째|셋째|넷째|마지막) ?(?:주 ?)?([월화수목금토일])요일/;
@@ -61,6 +63,17 @@ const at = (m: RegExpExecArray, rule: string): Found => ({ start: m.index, end: 
 /** 반복 표현 하나를 찾는다(앞의 규칙이 우선) */
 function findRepeat(text: string): { rec: Recurrence; found: Found } | null {
   let m: RegExpExecArray | null;
+  if ((m = WEEKDAY_RANGE_RE.exec(text))) {
+    const order: readonly Weekday[] = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+    const from = order.indexOf(KO_WEEKDAY[m[1] as string] as Weekday);
+    const to = order.indexOf(KO_WEEKDAY[m[2] as string] as Weekday);
+    const days = new Set<Weekday>();
+    for (let i = from; ; i = (i + 1) % 7) {
+      days.add(order[i] as Weekday);
+      if (i === to) break;
+    }
+    return { rec: { freq: 'weekly', by_weekday: order.filter((w) => days.has(w)) }, found: at(m, 'rule:recur.weekday_range') };
+  }
   if ((m = WEEKDAYS_RE.exec(text)))
     return { rec: { freq: 'weekly', by_weekday: ['MO', 'TU', 'WE', 'TH', 'FR'] }, found: at(m, 'rule:recur.weekdays') };
   if ((m = WEEKEND_RE.exec(text))) return { rec: { freq: 'weekly', by_weekday: ['SA', 'SU'] }, found: at(m, 'rule:recur.weekend') };

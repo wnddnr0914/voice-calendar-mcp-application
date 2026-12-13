@@ -1,6 +1,10 @@
-import { expect, it } from 'vitest';
-import { ISSUE_CODES, ISSUE_SEVERITY, type Issue, type IssueCode, type CalEvent } from '../../src/contracts';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_RULES, ISSUE_CODES, ISSUE_SEVERITY, type Issue, type IssueCode, type CalEvent, type ValidationContext } from '../../src/contracts';
+import { createLunar } from '../../src/kr/lunar';
+import { parse } from '../../src/parse';
 import { speak as s, josa } from '../../src/speak';
+import { runRules } from '../../src/validate';
+import { dateRules } from '../../src/validate/rules/date';
 
 const e: CalEvent = { id:'a', title:'주간 회의', start:'2026-12-17T10:00:00+09:00', end:'2026-12-17T11:00:00+09:00',
   all_day:false, event_type:'default', untrusted:true };
@@ -65,4 +69,73 @@ it('24개 이슈와 날짜 이견, 질문 우선순위', () => {
   const gap = {...problem('NO_BUFFER',data),alternatives:[e.start]};
   check(s.confirm('update','회의',[gap]),'회의. '+expected[18]+' 오전 10시로 할까요, 그대로 바꿀까요?');
   check(s.confirm('create','회의',[gap,problem('RECURRENCE_HOLIDAY',data)]),'회의. '+expected[18]+' '+expected[12]+' 공휴일도 그대로 둘까요, 빼고 등록할까요?');
+});
+
+// 같은 날 시각 고르기(V1 PARSER_DISAGREE reason 'time'): 날짜는 한 번, 시각은 모두
+const timeIssue = (times: string[], data: Issue['data'] = { reason: 'time', date: '2026-12-13', times }): Issue => ({
+  code: 'PARSER_DISAGREE', severity: 'block', detail: '', candidates: times.map((t) => `2026-12-13T${t}`), data,
+});
+it.each([
+  ['오후 3시 또는 오후 4시', ['15:00', '16:00'], '12월 13일 일요일 오후 3시인가요, 오후 4시인가요?'],
+  ['오전 10시 또는 오후 3시', ['10:00', '15:00'], '12월 13일 일요일 오전 10시인가요, 오후 3시인가요?'],
+  ['자정 또는 정오', ['00:00', '12:00'], '12월 13일 일요일 밤 12시인가요, 낮 12시인가요?'],
+  ['분 단위', ['15:10', '14:50'], '12월 13일 일요일 오후 3시 10분인가요, 오후 2시 50분인가요?'],
+  ['반과 분', ['09:30', '09:45'], '12월 13일 일요일 오전 9시 반인가요, 오전 9시 45분인가요?'],
+  ['세 개', ['10:00', '14:00', '16:30'], '12월 13일 일요일 오전 10시, 오후 2시, 오후 4시 반 중 언제인가요?'],
+  ['네 개(빠짐 없이)', ['09:00', '11:00', '14:00', '17:00'], '12월 13일 일요일 오전 9시, 오전 11시, 오후 2시, 오후 5시 중 언제인가요?'],
+  ['같은 시각 중복', ['15:00', '15:00', '16:00'], '12월 13일 일요일 오후 3시인가요, 오후 4시인가요?'],
+] as [string, string[], string][])('시각 고르기: %s', (_, times, text) => {
+  check(s.issue(timeIssue(times)), text);
+  check(s.blocked([timeIssue(times)]), text);
+});
+it('시각 고르기: data가 없으면 candidates로 읽고, 읽을 수 없으면 날짜를 반복하지 않는다', () => {
+  check(s.issue(timeIssue(['15:00', '16:00'], { reason: 'time' })), '12월 13일 일요일 오후 3시인가요, 오후 4시인가요?');
+  check(s.issue({ ...timeIssue(['15:00'], { reason: 'time' }) }), '몇 시로 할까요?');
+  check(s.issue({ ...timeIssue([], { reason: 'time' }), candidates: ['2026-12-13', '2026-12-14'] }), '몇 시로 할까요?');
+});
+it('기존 날짜 선택·오전오후 확인 질문은 그대로', () => {
+  check(s.issue(problem('PARSER_DISAGREE', { reason: 'other' })), '12월 15일 화요일과 12월 16일 수요일 중 어느 날인가요?');
+  check(s.issue(problem('PARSER_DISAGREE', { reason: 'ampm', hour: 3 })), '오전 3시인가요, 오후 3시인가요?');
+  check(s.issue(problem('PARSER_DISAGREE', { reason: 'week_start' })),
+    '다음 주를 월요일부터 세면 12월 15일 화요일, 일요일부터 세면 12월 16일 수요일이에요. 어느 날인가요?');
+});
+
+// 실제 해석기(P1~P7) → V1 규칙 → S1 문장까지: Issue 구조와 S1이 읽는 형식이 맞는지 본다
+describe('해석기 → V1 → 음성 질문', () => {
+  const lunar = createLunar();
+  const at = (date: string, t: string) => `${date}T${t}:00+09:00`;
+  const ask = (utterance: string, date: string, start: string, now = at('2026-12-12', '09:00')) => {
+    const [h, m] = start.split(':').map(Number) as [number, number];
+    const end = `${String((h + 1) % 24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    const ctx: ValidationContext = {
+      action: 'create', now, rules: { ...DEFAULT_RULES }, explicit: [],
+      proposed: { title: '회의', start: at(date, start), end: at(date, end) },
+      occurrences: [{ start: at(date, start), end: at(date, end) }], occurrences_truncated: false,
+      utterance, parsed: parse(utterance, { now, rules: { ...DEFAULT_RULES }, explicit: [], lunar }),
+      day_events: [], holidays: [], holidays_failed: false, travel: {},
+    };
+    const blocks = runRules(dateRules, ctx).issues.filter((i) => i.severity === 'block');
+    return blocks.length ? s.blocked(blocks) : '';
+  };
+  it.each([
+    ['내일 세 시 아니면 네 시에 회의', '2026-12-13', '15:00', '12월 13일 일요일 오후 3시인가요, 오후 4시인가요?'],
+    ['내일 오후 세 시 또는 오후 네 시', '2026-12-13', '16:00', '12월 13일 일요일 오후 3시인가요, 오후 4시인가요?'],
+    ['내일 오전 열 시 또는 오후 세 시', '2026-12-13', '10:00', '12월 13일 일요일 오전 10시인가요, 오후 3시인가요?'],
+    ['내일 오전 열두 시 알림', '2026-12-13', '12:00', '12월 13일 일요일 밤 12시인가요, 낮 12시인가요?'],
+    ['내일 세 시 십 분 전에 도착', '2026-12-13', '14:50', '12월 13일 일요일 오후 3시 10분인가요, 오후 2시 50분인가요?'],
+    ['내일 오후 두 시나 세 시나 다섯 시', '2026-12-13', '14:00', '12월 13일 일요일 오후 2시, 오후 3시, 오후 5시 중 언제인가요?'],
+    ['내일 세 시 회의', '2026-12-13', '03:00', '오전 3시인가요, 오후 3시인가요?'],
+    // 정정·구간·하나를 고른 경우는 묻지 않는다
+    ['내일 세 시 아니 네 시 회의', '2026-12-13', '16:00', ''],
+    ['내일 세 시부터 네 시까지 회의', '2026-12-13', '15:00', ''],
+    ['세 시로 할게', '2026-12-13', '15:00', ''],
+  ] as [string, string, string, string][])('%s (모델 %s %s)', (utterance, date, start, text) => {
+    const actual = ask(utterance, date, start);
+    expect(actual).toBe(text);
+    if (text) check(actual, text);
+  });
+  it('기존 날짜 선택(일요일의 다음 주)', () => {
+    check(ask('다음 주 화요일 세 시에 치과', '2026-12-15', '15:00', at('2026-12-13', '09:00')),
+      '다음 주를 월요일부터 세면 12월 15일 화요일, 일요일부터 세면 12월 22일 화요일이에요. 어느 날인가요?');
+  });
 });

@@ -44,19 +44,22 @@ const FULL_DATE_RE = new RegExp(`(?<!\\d)(?:(\\d{4})년 ?)?(\\d{1,2})월 ?(\\d{1
 /** `다음 달 15일` */
 const MONTH_WORD_DATE_RE = new RegExp(`(이번|다음|다다음) ?달 ?(\\d{1,2})일${WEEKDAY_SUFFIX}`, 'g');
 /** 월말 날짜는 서울 달력상의 실제 마지막 날로 계산한다. */
-const MONTH_END_RE = /(?<![가-힣\d])(?:(이번|다음|다다음) ?달|(?:(\d{4})년 ?)?(\d{1,2})월) ?(?:말일|마지막 ?날)(?=$|[^가-힣]|에|엔|까지|부터|은|날)/g;
+const MONTH_END_RE = /(?<![가-힣\d])(?:(이번|다음|다다음) ?달|(?:(\d{4})년 ?)?(\d{1,2})월|(매달|매월)) ?(?:말일|마지막 ?날)(?=$|[^가-힣]|에|엔|까지|부터|은|날|마다)/g;
 /** `이번 달 마지막 금요일`, `3월 둘째 주 화요일` */
 const ORDINAL_RE = /(?:(이번|다음|다다음) ?달|(?<!\d)(\d{1,2})월) ?(첫 ?번째|[1-5] ?번째|첫째|첫|둘째|셋째|넷째|다섯째|마지막) ?(?:주 ?)?([월화수목금토일])요일/g;
 /** `3일 뒤`, `2주 후`, `1달 뒤`, `6개월 후`, `1년 뒤`, `5일 전` */
-const PERIOD_RE = /(?<!\d)(\d{1,3}) ?(주일|일|주|달|개월|년) ?(뒤|후|전)/g;
+// `뒤로`·`전으로`·`후로`(`1시간 뒤로 미뤄 줘`)는 있는 일정을 옮기는 말이라 지금 기준 날짜가 아니다
+const PERIOD_RE = /(?<!\d)(\d{1,3}) ?(주일|일|주|달|개월|년) ?(뒤|후|전)(?!으?로)/g;
 /** `3시간 뒤`, `1시간 반 후`, `30분 후` */
-const PERIOD_TIME_RE = /(?<!\d)(\d{1,3}) ?(?:시간(?: ?(반)| ?(\d{1,2})분)?|(분)) ?(뒤|후|전)/g;
+const PERIOD_TIME_RE = /(?<!\d)(\d{1,3}) ?(?:시간(?: ?(반)| ?(\d{1,2})분)?|(분)) ?(뒤|후|전)(?!으?로)/g;
 /**
  * `D일`만. 빈도·길이 표현은 날짜가 아니다:
  * `1일에 2번`(하루에 두 번), `1일 1회`, `2일마다`, `3일간`, `3일 동안`, `5일째`
  */
+/** 여러 날에 걸치는 일정 낱말. `N일` 바로 뒤에 오면 기간일 수 있다 */
+const MULTI_DAY_AFTER = /^ ?(?:휴가|연차|출장|여행|휴무|입원|병가)/;
 const DAY_ONLY_RE = new RegExp(
-  `(?<!\\d)(\\d{1,2})일(?! ?(?:간|동안|째|씩|마다|이내|안에|만에|에 ?\\d+ ?(?:번|회)|\\d+ ?(?:번|회)))${WEEKDAY_SUFFIX}`,
+  `(?<!\\d)(\\d{1,2})일(?! ?(?:간|동안|째|씩|마다|이내|안에|만에|뒤|후|전|에 ?\\d+ ?(?:번|회)|\\d+ ?(?:번|회)))${WEEKDAY_SUFFIX}`,
   'g',
 );
 
@@ -192,8 +195,9 @@ export const extractAbsolute: Extractor = (n, ctx) => {
   for (const m of text.matchAll(MONTH_END_RE)) {
     const span: [number, number] = [m.index, m.index + m[0].length];
     if (!free(...span)) continue;
-    const month = m[1]
-      ? addMonths({ ...today, d: 1 }, MONTH_WORD_OFFSET[m[1]] ?? 0)
+    // `매달 말일`: 반복 자체는 계약(by_month_day 1~31)으로 나타낼 수 없어 P5가 내지 않지만, 첫 회차는 이번 달 말일이다
+    const month = m[1] || m[4]
+      ? addMonths({ ...today, d: 1 }, m[1] ? (MONTH_WORD_OFFSET[m[1]] ?? 0) : 0)
       : { y: m[2] ? Number(m[2]) : today.y + Number(Number(m[3]) < today.m), m: Number(m[3]) };
     if (month.m < 1 || month.m > 12) continue;
     take(...span);
@@ -227,6 +231,9 @@ export const extractAbsolute: Extractor = (n, ctx) => {
     if (!free(...span)) continue;
     take(...span);
     const day = Number(m[1]);
+    // `이틀 휴가`는 P1(D-07)에서 `2일 휴가`가 된다. 날수 단어 크기(1~10, 15)에 여러 날 일정 낱말이 이어지면
+    // 날짜(2일)인지 기간(이틀)인지 알 수 없으므로 날짜로 확정하지 않는다(후보 없음 → 모델 값 + 확인 문장)
+    if (!m[2] && (day <= 10 || day === 15) && MULTI_DAY_AFTER.test(text.slice(span[1]))) continue;
     const date = resolveDay(today, day);
     if (date) pushDate(date, span, 'rule:absolute.day', { day, ...weekdayOf(m[2]) });
   }

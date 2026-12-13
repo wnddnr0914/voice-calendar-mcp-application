@@ -16,11 +16,17 @@ const anchors = (text: string) =>
 describe('extractAnchor', () => {
   it.each([
     ['발표 2주 전에 리허설', [{ query: '발표', offset: '-P14D' }]],
-    ['분기 발표 2주 전', [{ query: '발표', offset: '-P14D' }]],
+    ['분기 발표 2주 전', [{ query: '분기 발표', offset: '-P14D' }]],
     ['출장 다음 날', [{ query: '출장', offset: 'P1D' }]],
     ['교육 2주일 뒤', [{ query: '교육', offset: 'P14D' }]],
     ['현충일 2일 전', []],
     ['성탄절 전날', []],
+    // 안전 개선: 두 낱말 이름(엉뚱한 일정과 덜 맞음), 동사 명사형, 옮기기 표현
+    ['내일 팀 회의 1시간 전에 준비', [{ query: '팀 회의', offset: '-PT1H' }]],
+    ['부산 출장 가기 전날', [{ query: '출장', offset: '-P1D' }]],
+    ['다음 주 발표 2일 전', [{ query: '발표', offset: '-P2D' }]],
+    ['주간 회의 1시간 뒤로 미뤄 줘', []],
+    ['회의 30분 전으로 당겨', []],
     ['워크숍 3일 전', [{ query: '워크숍', offset: '-P3D' }]],
     ['회의 1시간 전', [{ query: '회의', offset: '-PT1H' }]],
     ['결혼식 전날', [{ query: '결혼식', offset: '-P1D' }]],
@@ -43,6 +49,6 @@ describe('extractAnchor', () => {
 
   it('span은 명사부터 기간 끝까지, reason은 rule:anchor.*', () => {
     const [p] = extractAnchor({ text: '분기 발표 2주 전', corrections: [] }, ctx);
-    expect(p).toMatchObject({ span: [3, 10], reason: 'rule:anchor.offset' });
+    expect(p).toMatchObject({ span: [0, 10], reason: 'rule:anchor.offset' });
   });
 });

@@ -21,5 +21,5 @@ const EXTRACTORS: readonly Extractor[] = [extractTime, extractRelative, extractA
 export const parse: Parse = (text, ctx) => {
   const n = normalize(text, ctx);
   const tagged: TaggedPart[] = EXTRACTORS.flatMap((extract, source) => extract(n, ctx).map((part) => ({ part, source })));
-  return combine(tagged, ctx);
+  return combine(tagged, ctx, n.text);
 };

@@ -18,8 +18,9 @@ const NOT_ANCHOR_WORDS = new Set([
 ]);
 
 /** `<명사> N(일|주|주일|달|개월|시간[ 반| M분]|분) (전|뒤|후)` */
+// `뒤로`·`전으로`(`회의 1시간 뒤로 미뤄 줘`)는 그 일정을 옮기는 말이라 역산이 아니다
 const OFFSET_RE =
-  /(?<!\S)(\S+) (\d{1,3}) ?(?:(주일|일|주|달|개월)|시간(?: ?(반)| ?(\d{1,2})분)?|(분)) ?(전|뒤|후)/g;
+  /(?<!\S)(\S+) (\d{1,3}) ?(?:(주일|일|주|달|개월)|시간(?: ?(반)| ?(\d{1,2})분)?|(분)) ?(전|뒤|후)(?!으?로)/g;
 /** `<명사> 전날`, `<명사> 다음 날`, `<명사> 당일` */
 const DAY_RE = /(?<!\S)(\S+) (전날|다음 ?날|당일)/g;
 
@@ -32,14 +33,32 @@ function queryOf(word: string): string | null {
   return q;
 }
 
+/** 앞 낱말로 붙일 수 없는 것: 조사·어미로 끝나는 말, 날짜 단위 한 글자 */
+const NOT_PREFIX = /(?:을|를|은|는|이|가|에|의|도|와|과|로|서|고|며|면|게|지|만|요|해|줘)$|^(?:주|달|해|날|년|월|일|시)$/;
+
+/**
+ * 기준 일정 이름과 시작 위치. 바로 앞 낱말에 그 앞 명사 하나를 더 붙인다(`분기 발표`, `팀 회의`).
+ * D-12는 제목이 query를 포함하는지로 찾으므로 긴 이름이 엉뚱한 일정과 덜 맞는다(잘못 맞으면 틀린 날짜가 된다).
+ * 앞 낱말이 `가기`·`떠나기`처럼 동사를 명사로 만든 꼴이면 그 앞 명사만 쓴다(`출장 가기 전날` → `출장`).
+ */
+function fullQuery(text: string, start: number, word: string): { query: string; start: number } {
+  const before = text.slice(0, start).trimEnd();
+  const prev = before.split(' ').pop() ?? '';
+  if (!/^[가-힣A-Za-z]+$/.test(prev) || NOT_PREFIX.test(prev) || queryOf(prev) === null) return { query: word, start };
+  const prevStart = before.length - prev.length;
+  if (/[가-힣]기$/.test(word)) return { query: prev, start: prevStart };
+  return { query: `${prev} ${word}`, start: prevStart };
+}
+
 /** 다른 일정을 기준으로 한 표현(`발표 2주 전`, `출장 다음 날`)을 anchor 조각으로 낸다 */
 export const extractAnchor: Extractor = (n) => {
   const text = n.text;
   const parts: AnchorPart[] = [];
 
   for (const m of text.matchAll(OFFSET_RE)) {
-    const query = queryOf(m[1] as string);
-    if (!query) continue;
+    const word = queryOf(m[1] as string);
+    if (!word) continue;
+    const { query, start } = fullQuery(text, m.index, word);
     const num = Number(m[2]);
     const sign = m[7] === '전' ? '-' : '';
     let offset: string;
@@ -55,19 +74,20 @@ export const extractAnchor: Extractor = (n) => {
     parts.push({
       kind: 'anchor',
       anchor: { query, offset: `${sign}${offset}` },
-      span: [m.index, m.index + m[0].length],
+      span: [start, m.index + m[0].length],
       reason: 'rule:anchor.offset',
     });
   }
 
   for (const m of text.matchAll(DAY_RE)) {
-    const query = queryOf(m[1] as string);
-    if (!query) continue;
+    const word = queryOf(m[1] as string);
+    if (!word) continue;
+    const { query, start } = fullQuery(text, m.index, word);
     const offset = m[2] === '전날' ? '-P1D' : m[2] === '당일' ? 'P0D' : 'P1D';
     parts.push({
       kind: 'anchor',
       anchor: { query, offset },
-      span: [m.index, m.index + m[0].length],
+      span: [start, m.index + m[0].length],
       reason: 'rule:anchor.day',
     });
   }

@@ -100,18 +100,51 @@ interface Draft {
   reasons: string[];
 }
 
-/** 조각들을 해석 후보로 조합한다(D-42). 조각이 없으면 [] */
-export function combine(tagged: readonly TaggedPart[], ctx: ParseContext): Candidate[] {
+/** 있는 일정을 옮기거나 바꾸는 요청(`4시로 옮겨 줘`, `금요일로 바꿔`) */
+const MOVE_RE = /옮겨|옮기|바꿔|바꾸|변경|미뤄|미루|당겨|당기|늦춰|늦추|연기/;
+/** 조각 바로 뒤의 `(으)로`: 옮길 새 값 표시 */
+const TO_AFTER = /^ ?(?:으로|로)(?![가-힣]*(?:부터|에서))/;
+
+/**
+ * 옮기기 요청이면 같은 종류 조각 중 `(으)로`가 붙은 것(새 값)과 새 시각 바로 앞 날짜만 남긴다.
+ * `세 시 회의 네 시로 변경`의 `3시`는 대상을 가리키는 말이지 새 시각이 아니다
+ */
+function keepMoveTargets<T extends Part>(list: T[], text: string, joined: readonly Part[] = []): T[] {
+  const marked = list.filter(
+    (p) =>
+      TO_AFTER.test(text.slice(p.span[1])) ||
+      joined.some((q) => q.span[0] >= p.span[1] && /^ ?$/.test(text.slice(p.span[1], q.span[0]))),
+  );
+  return marked.length > 0 ? marked : list;
+}
+
+/**
+ * 조각들을 해석 후보로 조합한다(D-42). 조각이 없으면 [].
+ * text(정규화한 문장)를 주면 옮기기 요청을 알아본다: 새 값만 쓰고, 날짜를 말하지 않았으면
+ * 오늘·내일로 채우지 않고 []를 낸다(날짜는 옮길 일정에서 나오므로 해석기가 알 수 없다. D-03: 0개면 모델 값).
+ */
+export function combine(tagged: readonly TaggedPart[], ctx: ParseContext, text?: string): Candidate[] {
   const parts = resolveOverlaps(tagged).map((t) => t.part);
   const { today, minutes: nowMinutes } = seoulNow(ctx.now);
+  const move = text !== undefined && MOVE_RE.test(text);
 
-  const recur = parts.find((p): p is Extract<Part, { kind: 'recur' }> => p.kind === 'recur');
+  // 음력 날짜에 붙은 '매년'은 양력 매년 반복이 아니다. 해마다의 날짜는 음력 변환으로 정한다(D-34)
+  const hasLunar = parts.some((p) => p.kind === 'lunar');
+  const recur = parts.find(
+    (p): p is Extract<Part, { kind: 'recur' }> => p.kind === 'recur' && !(hasLunar && p.recurrence.freq === 'yearly'),
+  );
   // 반복 본문과 끝 조건에 속한 날짜 조각만 거른다. 그 사이에 말한 시작일은 남긴다.
   const expressionSpans = recur ? (recur as Partial<RecurrencePart>).expressionSpans ?? [recur.span] : [];
-  const dateParts = parts.filter(
+  let dateParts = parts.filter(
     (p): p is DatePart => p.kind === 'date' && !expressionSpans.some((span) => inside(p.span, span)),
   );
-  const timeParts = parts.filter((p): p is TimePart => p.kind === 'time');
+  let timeParts = parts.filter((p): p is TimePart => p.kind === 'time');
+  if (move && text !== undefined) {
+    timeParts = keepMoveTargets(timeParts, text);
+    const newTimes = timeParts.filter((p) => TO_AFTER.test(text.slice(p.span[1])));
+    dateParts = keepMoveTargets(dateParts, text, newTimes);
+    if (dateParts.length === 0 && !recur && !parts.some((p) => p.kind === 'lunar' || p.kind === 'anchor')) return [];
+  }
   const duration = parts.find((p) => p.kind === 'duration');
   const anchor = parts.find((p) => p.kind === 'anchor');
   const lunar = parts.find((p) => p.kind === 'lunar');

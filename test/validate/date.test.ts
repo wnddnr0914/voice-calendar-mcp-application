@@ -1,6 +1,8 @@
 // V1 날짜·해석 규칙 테스트 (D-03, D-28~D-32)
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RULES, type Issue, type ValidationContext } from '../../src/contracts';
+import { createLunar } from '../../src/kr/lunar';
+import { parse } from '../../src/parse';
 import { runRules } from '../../src/validate';
 import { dateRules } from '../../src/validate/rules/date';
 
@@ -159,6 +161,121 @@ describe('PARSER_DISAGREE', () => {
     expect(codes(ctx({ parsed, model_occurrence_dates: [...dates] }))).toEqual([]);
     const other = dates.map((d, i) => (i === 11 ? '2027-03-03' : d));
     expect(issue(ctx({ parsed, model_occurrence_dates: other }), 'PARSER_DISAGREE')?.data).toEqual({ reason: 'mismatch' });
+  });
+});
+
+// 오등록 방지: 같은 날 시각 후보가 여럿이면 모델이 하나를 골라도 확인으로 넘기지 않는다(data.reason 'time')
+describe('PARSER_DISAGREE: 같은 날 시각 고르기', () => {
+  const cand = (date: string, time: string | undefined, extra: Record<string, unknown> = {}) => ({
+    date,
+    ...(time ? { time } : {}),
+    ampm_assumed: false,
+    confidence: 0.5,
+    reason: 'rule:x',
+    ...extra,
+  });
+  const two = [cand('2026-12-15', '15:00', { ampm_assumed: true }), cand('2026-12-15', '16:00', { ampm_assumed: true })];
+
+  it.each(['15:00', '16:00', '17:00'])('후보 15:00·16:00, 모델 %s → time 차단', (time) => {
+    const end = `${String(Number(time.slice(0, 2)) + 1).padStart(2, '0')}:00`;
+    const c = ctx({ parsed: two, occurrences: occ('2026-12-15', time, end) });
+    expect(issue(c, 'PARSER_DISAGREE')).toMatchObject({
+      severity: 'block',
+      candidates: ['2026-12-15T15:00', '2026-12-15T16:00'],
+      data: { reason: 'time', date: '2026-12-15', times: ['15:00', '16:00'] },
+    });
+    // 오전·오후 추정 경고는 후보가 하나일 때만이다
+    expect(codes(c)).not.toContain('AMPM_ASSUMED');
+  });
+
+  it('반복 후보도 시각이 둘이면 고르게 한다(12회 날짜가 같아도)', () => {
+    const dates = ['2026-12-15'];
+    const parsed = two.map((x) => ({ ...x, recurrence: { freq: 'weekly' as const, by_weekday: ['TU' as const] }, occurrence_dates: dates }));
+    expect(issue(ctx({ parsed, model_occurrence_dates: dates }), 'PARSER_DISAGREE')?.data).toMatchObject({ reason: 'time' });
+  });
+
+  it('날짜가 다른 후보는 기존 규칙(week_start)이 먼저다', () => {
+    const c = ctx({
+      parsed: [cand('2026-12-15', '15:00', { reason: 'rule:relative.week_start' }), cand('2026-12-22', '16:00', { reason: 'rule:relative.week_start' })],
+    });
+    expect(issue(c, 'PARSER_DISAGREE')?.data).toEqual({ reason: 'week_start' });
+  });
+
+  it('요일 불일치가 있으면 그 질문 하나만', () => {
+    const parsed = [
+      cand('2026-12-16', '15:00', { stated: { day: 16, weekday: 'TU' } }),
+      cand('2026-12-16', '16:00', { stated: { day: 16, weekday: 'TU' } }),
+    ];
+    expect(codes(ctx({ parsed, occurrences: occ('2026-12-16', '15:00', '16:00') }))).toEqual(['WEEKDAY_MISMATCH', 'CONFUSABLE_DAY']);
+  });
+
+  it('미발생: 후보 하나(구간·정정), 시각 같은 후보 중복', () => {
+    expect(codes(ctx({ parsed: [cand('2026-12-15', '15:00', { duration_min: 60 })] }))).toEqual([]);
+    expect(codes(ctx({ parsed: [cand('2026-12-15', '15:00'), cand('2026-12-15', '15:00')] }))).toEqual([]);
+  });
+
+  it('날짜를 말하지 않은 시각만 답하면(implicit_date) 시각이 같을 때 통과, 다르면 mismatch', () => {
+    const answer = [cand('2026-12-12', '15:00', { reason: 'rule:combine.implicit_date,rule:time.ampm_default', ampm_assumed: true, confidence: 1 })];
+    expect(codes(ctx({ parsed: answer, occurrences: occ('2026-12-13', '15:00', '16:00') }))).not.toContain('PARSER_DISAGREE');
+    expect(issue(ctx({ parsed: answer, occurrences: occ('2026-12-13', '16:00', '17:00') }), 'PARSER_DISAGREE')?.data).toEqual({ reason: 'mismatch' });
+    // 날짜를 말한 후보는 그대로 날짜도 비교한다
+    const said = [cand('2026-12-12', '15:00', { reason: 'rule:relative.day_word', confidence: 1 })];
+    expect(issue(ctx({ parsed: said, occurrences: occ('2026-12-13', '15:00', '16:00') }), 'PARSER_DISAGREE')?.data).toEqual({ reason: 'mismatch' });
+  });
+});
+
+describe('PARSER_DISAGREE: 음력 날짜를 양력 반복으로 보냄', () => {
+  const lunarCand = { date: '2027-04-21', lunar: { month: 3, day: 15, leap: false }, ampm_assumed: false, confidence: 1, reason: 'rule:festival.lunar' };
+  const solarYearly = ['2027-04-21', '2028-04-21', '2029-04-21'];
+  const allDay = {
+    proposed: { title: '생신', start: at('2027-04-21', '00:00'), end: at('2027-04-22', '00:00'), all_day: true },
+    occurrences: [{ start: at('2027-04-21', '00:00'), end: at('2027-04-22', '00:00') }],
+  };
+  it('음력 후보 + 모델 양력 매년 반복 → mismatch 차단', () => {
+    const c = ctx({ ...allDay, parsed: [lunarCand], model_occurrence_dates: solarYearly });
+    expect(issue(c, 'PARSER_DISAGREE')).toMatchObject({ data: { reason: 'mismatch' }, candidates: ['2027-04-21'] });
+  });
+  it('미발생: 모델이 음력 묶음으로 보냄(ctx.lunar 있음), 반복 없는 한 번', () => {
+    expect(codes(ctx({ ...allDay, parsed: [lunarCand], lunar: { requested_years: [2027, 2028], max_year: 2050 } }))).not.toContain('PARSER_DISAGREE');
+    expect(codes(ctx({ ...allDay, parsed: [lunarCand] }))).not.toContain('PARSER_DISAGREE');
+  });
+});
+
+// 실제 해석기로 만든 후보로 본 음성 발화 사례(now 12-12 토 09:00, 내일 = 12-13)
+describe('음성 발화 → 확인 단계로 넘어가는지', () => {
+  const lunar = createLunar();
+  const check = (utterance: string, start: string, end: string, date = '2026-12-13') => {
+    const parsed = parse(utterance, { now: at('2026-12-12', '09:00'), rules: { ...DEFAULT_RULES }, explicit: [], lunar });
+    const c = ctx({
+      utterance,
+      parsed,
+      proposed: { title: '회의', start: at(date, start), end: at(date, end) },
+      occurrences: occ(date, start, end),
+    });
+    return run(c).filter((i) => i.severity === 'block').map((i) => `${i.code}:${String(i.data?.reason ?? '')}`);
+  };
+  it.each([
+    // 고르지 않은 시각: 모델이 무엇을 골라도 막고 묻는다
+    ['내일 세 시 아니면 네 시에 회의', '15:00', '16:00', ['PARSER_DISAGREE:time']],
+    ['내일 세 시 아니면 네 시에 회의', '16:00', '17:00', ['PARSER_DISAGREE:time']],
+    ['내일 오후 두 시나 다섯 시', '14:00', '15:00', ['PARSER_DISAGREE:time']],
+    ['내일 오전 열 시 또는 오후 세 시', '10:00', '11:00', ['PARSER_DISAGREE:time']],
+    ['내일 오전 열두 시 알림', '12:00', '13:00', ['PARSER_DISAGREE:time']],
+    ['내일 세 시 십 분 전에 도착', '14:50', '15:50', ['PARSER_DISAGREE:time']],
+    // 정정·구간·하나를 고른 경우는 정상
+    ['내일 세 시 아니 네 시 회의', '16:00', '17:00', []],
+    ['내일 세 시 아니야 네 시 회의', '16:00', '17:00', []],
+    ['내일 세 시가 아니라 네 시 회의', '16:00', '17:00', []],
+    ['내일 세 시부터 네 시까지 회의', '15:00', '16:00', []],
+    ['내일 세 시 회의', '15:00', '16:00', []],
+    // 오전·오후 추정은 기존 D-03 그대로
+    ['내일 세 시 회의', '03:00', '04:00', ['PARSER_DISAGREE:ampm']],
+    // 고르는 질문에 시각만 답한 다음 호출
+    ['세 시로 할게', '15:00', '16:00', []],
+    ['네 시로 해 줘', '16:00', '17:00', []],
+    ['세 시로 할게', '16:00', '17:00', ['PARSER_DISAGREE:mismatch']],
+  ] as [string, string, string, string[]][])('%s (모델 %s)', (utterance, start, end, expected) => {
+    expect(check(utterance, start, end)).toEqual(expected);
   });
 });
 

@@ -57,6 +57,23 @@ function ruleText(p: Partial<Rules>, key: keyof Rules) {
   return label + josa(label,'을/를') + (value ? ' ' + value + josa(value,'으로/로') : '');
 }
 
+/**
+ * 같은 날 시각 고르기(V1 PARSER_DISAGREE reason 'time').
+ * V1은 data = {reason, date, times}, candidates = ['YYYY-MM-DDTHH:mm', …]로 준다. data가 없으면 candidates로 읽는다.
+ * 날짜는 한 번만 읽고 시각은 하나도 빼지 않는다(고를 수 없는 선택지가 생기면 안 되므로 목록 3개 제한을 두지 않음).
+ */
+function timeChoice(i: Issue): string | null {
+  const d = i.data ?? {};
+  const listed = Array.isArray(d.times) ? (d.times as unknown[]).filter((t): t is string => typeof t === 'string' && /^\d{2}:\d{2}$/.test(t)) : [];
+  const fromCandidates = (i.candidates ?? []).filter((c) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(c)).map((c) => c.slice(11, 16));
+  const times = [...new Set(listed.length ? listed : fromCandidates)];
+  const day = typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : i.candidates?.find((c) => /^\d{4}-\d{2}-\d{2}/.test(c))?.slice(0, 10);
+  if (!day || times.length < 2) return null;
+  const spoken = times.map(time);
+  if (spoken.length === 2) return `${date(day)} ${spoken[0]}인가요, ${spoken[1]}인가요?`;
+  return `${date(day)} ${spoken.slice(0, -1).join(', ')}, ${spoken.at(-1)} 중 언제인가요?`;
+}
+
 function issue(i: Issue): string {
   const d = i.data ?? {};
   const [a = '', b = ''] = i.candidates ?? [];
@@ -80,6 +97,7 @@ function issue(i: Issue): string {
         case 'week_start': return `다음 주를 월요일부터 세면 ${date(a)}, 일요일부터 세면 ${date(b)}이에요. 어느 날인가요?`;
         case 'same_weekday': return `오늘인가요, 다음 주 ${weekday(b || a)}인가요?`;
         case 'ampm': return `오전 ${d.hour}시인가요, 오후 ${d.hour}시인가요?`;
+        case 'time': return timeChoice(i) ?? '몇 시로 할까요?';
         case 'mismatch': return `말씀하신 날짜가 ${when(a)}${josa(when(a),'으로/로')} 들렸어요. 맞나요?`;
         default: return `${date(a)}과 ${date(b)} 중 어느 날인가요?`;
       }
