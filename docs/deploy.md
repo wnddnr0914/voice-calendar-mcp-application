@@ -44,6 +44,8 @@ node scripts/deploy/check.mjs eval --kv-only
 
 환경별로 별도의 난수를 만들고 비밀 값은 개인 비밀 저장소에 둔다. 배포한 Worker의 개별 값을 등록하거나 바꾸려면 해당 환경에 `npx wrangler secret put <이름> --env production` 또는 `--env eval`을 실행하고 프롬프트에 값을 입력한다. 이 명령은 새 Worker 버전을 즉시 활성화한다. 키를 명령줄 인수로 넘기거나, 문서·채팅·로그·Git에 복사하지 않는다. 암호화 키를 바꾸면 사용자에게 Google 재연결이 필요하다. [Wrangler Secret 문서](https://developers.cloudflare.com/workers/wrangler/commands/workers/#secret)
 
+Cloudflare가 OAuth 콜백 URL의 일회용 코드와 상태 값을 로그·트레이스에 기록하지 않도록 C0 설정에서 `observability.redact_query_string: true`를 지정한다. 도구 로그의 상태와 처리 시간은 계속 확인할 수 있다. [Cloudflare Worker 관측 설정](https://developers.cloudflare.com/api/workers/methods/create/)
+
 ## 4. 운영 배포 후 평가 배포
 
 처음 배포할 때는 저장소 외부에 환경별 JSON secret 파일을 만들고, 위 표의 변수 이름을 키로 넣는다. 배포 시점에 `--secrets-file`로 전달하면 소스와 secret을 한 버전으로 올릴 수 있다. 이미 필수 secret이 등록된 환경은 파일 옵션을 생략하고 배포한다.
