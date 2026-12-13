@@ -7,7 +7,16 @@ interface GoogleTokens {
   expires_at: number;
 }
 
+export const calendarScope = 'https://www.googleapis.com/auth/calendar.events';
+
+/** Google 토큰 응답의 공백 구분 범위만 신뢰한다. 읽기 전용 권한은 제외한다. */
+export function permitsEvents(scope: unknown): boolean {
+  return typeof scope === 'string' && scope.split(/\s+/).some(s =>
+    s === calendarScope || s === 'https://www.googleapis.com/auth/calendar');
+}
+
 interface Exchange {
+  scope?: string;
   access_token: string;
   refresh_token?: string;
   expires_in: number;
@@ -54,6 +63,8 @@ export async function getGoogleAccessToken(env: Env, uid: string): Promise<strin
     if (tokens?.access_token && tokens.expires_at >= Date.now() + 60_000) return tokens.access_token;
     if (!tokens?.refresh_token) throw new ToolFailure('E_AUTH');
     const result = await exchange(env, { grant_type: 'refresh_token', refresh_token: tokens.refresh_token });
+    // 갱신 응답은 기존 범위가 그대로이면 scope를 생략할 수 있다.
+    if (result.scope !== undefined && !permitsEvents(result.scope)) throw new ToolFailure('E_AUTH');
     await saveTokens(env, uid, result, tokens);
     return result.access_token;
   } catch {

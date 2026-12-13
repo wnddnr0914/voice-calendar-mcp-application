@@ -1,6 +1,6 @@
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { issueState, userIdFromEmail, verifyState } from './crypto';
-import { exchange, saveTokens } from './google';
+import { calendarScope, exchange, permitsEvents, saveTokens } from './google';
 
 export { userIdFromEmail };
 export { getGoogleAccessToken } from './google';
@@ -26,8 +26,7 @@ function allowed(uri: string, url: URL) {
   }
 }
 
-function failure(status: number) {
-  const message = status === 403 ? '사용이 허용된 Google 계정인지 확인해 주세요.' : '인증을 다시 시작해 주세요.';
+function failure(status: number, message = status === 403 ? '사용이 허용된 Google 계정인지 확인해 주세요.' : '인증을 다시 시작해 주세요.') {
   return new Response('<!doctype html><html lang="ko"><meta charset="utf-8"><p>' + message + '</p></html>', {
     status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
   });
@@ -61,7 +60,7 @@ async function handle(request: Request, env: Env) {
     const google = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     google.search = new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID, redirect_uri: callback, response_type: 'code',
-      scope: 'openid email https://www.googleapis.com/auth/calendar.events',
+      scope: 'openid email ' + calendarScope,
       access_type: 'offline', prompt: 'consent', state,
     }).toString();
     return redirect(google.href, cookieName + '=' + nonce + '; Max-Age=600' + attrs);
@@ -74,6 +73,9 @@ async function handle(request: Request, env: Env) {
   if (!code || !auth || !allowed(auth.redirectUri, url)) return failure(400);
 
   const tokens = await exchange(env, { code, redirect_uri: callback, grant_type: 'authorization_code' });
+  if (!permitsEvents(tokens.scope)) {
+    return failure(403, 'Google 캘린더 일정 권한을 확인할 수 없습니다. Claude 커넥터를 다시 연결하고 Google 동의 화면에서 캘린더 일정 조회 및 수정 권한을 허용해 주세요.');
+  }
   const info = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
     headers: { Authorization: 'Bearer ' + tokens.access_token },
   });

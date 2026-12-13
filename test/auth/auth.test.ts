@@ -7,7 +7,7 @@ const origin = 'https://worker.example.com';
 const redirectUri = 'https://claude.ai/api/mcp/auth_callback';
 const uid = 'u_b4c9a289323b21a0';
 const key = btoa('x'.repeat(32));
-const tokens = { access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 3600 };
+const tokens = { scope: 'openid https://www.googleapis.com/auth/calendar.events email', access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 3600 };
 
 afterEach(() => {
   vi.useRealTimers();
@@ -103,7 +103,7 @@ it('코드 교환, 계정 정규화, 암호화, 승인 및 기존 refresh_token 
   expect(await userIdFromEmail(' USER@example.com ')).toBe(uid);
   await saveTokens(env, uid, tokens);
   const { cookie, path } = await start();
-  http.mockResolvedValueOnce(Response.json({ access_token: 'updated', expires_in: 3600 }))
+  http.mockResolvedValueOnce(Response.json({ scope: tokens.scope, access_token: 'updated', expires_in: 3600 }))
     .mockResolvedValueOnce(Response.json({ email: ' User@EXAMPLE.COM ', email_verified: true }));
   const response = await run(path, cookie);
   expect(response.status).toBe(302);
@@ -162,4 +162,30 @@ it('저장값 없음, 손상, invalid_grant는 원문 없이 E_AUTH', async () =
   await saveTokens(env, uid, { ...tokens, expires_in: 20 });
   http.mockResolvedValueOnce(Response.json({ error: 'invalid_grant' }, { status: 400 }));
   await expect(getGoogleAccessToken(env, uid)).rejects.toMatchObject(denied);
+});
+
+it.each([undefined, '', 'openid email', 'https://www.googleapis.com/auth/calendar.events.readonly'])(
+  '실제 일정 권한이 없거나 확인할 수 없으면 기존 토큰과 MCP 승인을 건드리지 않는다 (%s)', async scope => {
+    const { env, run, start, http, kv, provider } = setup();
+    await saveTokens(env, uid, tokens);
+    const before = new Map(kv);
+    const { path, cookie } = await start();
+    http.mockResolvedValueOnce(Response.json({ ...tokens, scope }));
+    const result = await run(path + '&scope=' + encodeURIComponent(tokens.scope), cookie);
+    expect(result.status).toBe(403);
+    const html = await result.text();
+    expect(html).toContain('캘린더 일정 조회 및 수정');
+    expect(html).not.toMatch(/test-access|test-refresh/);
+    expect(kv).toEqual(before);
+    expect(provider.completeAuthorization).not.toHaveBeenCalled();
+    expect(http).toHaveBeenCalledTimes(1);
+  });
+
+it('갱신 응답에 일정 권한이 사라지면 저장하지 않는다', async () => {
+  const { env, http, kv } = setup();
+  await saveTokens(env, uid, { ...tokens, expires_in: 10 });
+  const before = new Map(kv);
+  http.mockResolvedValueOnce(Response.json({ ...tokens, scope: 'openid email' }));
+  await expect(getGoogleAccessToken(env, uid)).rejects.toMatchObject({ code: 'E_AUTH' });
+  expect(kv).toEqual(before);
 });
