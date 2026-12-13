@@ -125,6 +125,18 @@ const parserDisagree = rule((ctx) => {
   const choice = timeChoice(ctx);
   if (choice) return choice;
 
+  // 음력 날짜를 말했는데 모델이 음력 묶음(lunar) 대신 양력 반복으로 보냈으면 해마다 날짜가 틀어진다
+  const lunarCandidates = ctx.parsed.filter((c) => c.lunar !== undefined && c.date !== undefined);
+  if (lunarCandidates.length > 0 && ctx.lunar === undefined && (ctx.model_occurrence_dates?.length ?? 0) > 1) {
+    return {
+      code: 'PARSER_DISAGREE',
+      severity: 'block',
+      detail: '음력 날짜를 양력 반복으로 보냄',
+      candidates: lunarCandidates.map((c) => c.date as string),
+      data: { reason: 'mismatch' },
+    };
+  }
+
   // 반복: 앞 12회 날짜가 같은 후보가 하나라도 있으면 통과
   const recurring = ctx.parsed.filter((c) => c.occurrence_dates !== undefined);
   if (ctx.model_occurrence_dates !== undefined && recurring.length > 0) {

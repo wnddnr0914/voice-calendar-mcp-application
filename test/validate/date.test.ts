@@ -224,6 +224,23 @@ describe('PARSER_DISAGREE: 같은 날 시각 고르기', () => {
   });
 });
 
+describe('PARSER_DISAGREE: 음력 날짜를 양력 반복으로 보냄', () => {
+  const lunarCand = { date: '2027-04-21', lunar: { month: 3, day: 15, leap: false }, ampm_assumed: false, confidence: 1, reason: 'rule:festival.lunar' };
+  const solarYearly = ['2027-04-21', '2028-04-21', '2029-04-21'];
+  const allDay = {
+    proposed: { title: '생신', start: at('2027-04-21', '00:00'), end: at('2027-04-22', '00:00'), all_day: true },
+    occurrences: [{ start: at('2027-04-21', '00:00'), end: at('2027-04-22', '00:00') }],
+  };
+  it('음력 후보 + 모델 양력 매년 반복 → mismatch 차단', () => {
+    const c = ctx({ ...allDay, parsed: [lunarCand], model_occurrence_dates: solarYearly });
+    expect(issue(c, 'PARSER_DISAGREE')).toMatchObject({ data: { reason: 'mismatch' }, candidates: ['2027-04-21'] });
+  });
+  it('미발생: 모델이 음력 묶음으로 보냄(ctx.lunar 있음), 반복 없는 한 번', () => {
+    expect(codes(ctx({ ...allDay, parsed: [lunarCand], lunar: { requested_years: [2027, 2028], max_year: 2050 } }))).not.toContain('PARSER_DISAGREE');
+    expect(codes(ctx({ ...allDay, parsed: [lunarCand] }))).not.toContain('PARSER_DISAGREE');
+  });
+});
+
 // 실제 해석기로 만든 후보로 본 음성 발화 사례(now 12-12 토 09:00, 내일 = 12-13)
 describe('음성 발화 → 확인 단계로 넘어가는지', () => {
   const lunar = createLunar();
