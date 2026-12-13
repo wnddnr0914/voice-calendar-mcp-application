@@ -23,7 +23,9 @@ function memoryKv(): KvStore & { data: Map<string, string> } {
 /** 달('YYYY-MM') → 응답 JSON. 'fail'이면 HTTP 500, 'throw'면 네트워크 오류 */
 function fakeFetch(byMonth: Record<string, unknown>) {
   const calls: string[] = [];
-  const fn = (async (input: RequestInfo | URL) => {
+  const redirects: unknown[] = [];
+  const fn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    redirects.push(init?.redirect);
     const url = String(input);
     calls.push(url);
     const u = new URL(url);
@@ -33,7 +35,7 @@ function fakeFetch(byMonth: Record<string, unknown>) {
     if (body === 'fail') return new Response('error', { status: 500 });
     return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 200 });
   }) as typeof fetch;
-  return { fn, calls };
+  return { fn, calls, redirects };
 }
 
 function setup(byMonth: Record<string, unknown>, serviceKey = 'key+with/special=') {
@@ -41,7 +43,7 @@ function setup(byMonth: Record<string, unknown>, serviceKey = 'key+with/special=
   const kv = memoryKv();
   const f = fakeFetch(byMonth);
   const service = createHolidayService({ kv, serviceKey, clock: { now: () => now }, fetch: f.fn });
-  return { service, kv, calls: f.calls, setNow: (n: string) => (now = n) };
+  return { service, kv, calls: f.calls, redirects: f.redirects, setNow: (n: string) => (now = n) };
 }
 
 describe('parseHolidayResponse: 세 형태', () => {
@@ -65,13 +67,58 @@ describe('parseHolidayResponse: 세 형태', () => {
 
 describe('createHolidayService', () => {
   it('URL은 D-33 형식, serviceKey는 encodeURIComponent', async () => {
-    const { service, calls } = setup({ '2026-12': ONE });
+    const { service, calls, redirects } = setup({ '2026-12': ONE });
     await service.between('2026-12-01', '2026-12-31');
+    expect(redirects).toEqual(['error']);
     expect(calls).toEqual([
-      'http://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService/getRestDeInfo' +
+      'https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService/getRestDeInfo' +
         '?serviceKey=key%2Bwith%2Fspecial%3D&solYear=2026&solMonth=12&_type=json&numOfRows=50',
     ]);
   });
+
+  it('공휴일 없는 달은 0건이 확인되면 캐시한다', async () => {
+    const { service, calls, kv } = setup({ '2026-11': NONE });
+    for (let i = 0; i < 2; i++) {
+      expect(await service.between('2026-11-01', '2026-11-30')).toEqual({ holidays: [], failed: false });
+    }
+    expect(calls).toHaveLength(1);
+    expect(kv.data.has('hol:2026-11')).toBe(true);
+  });
+
+  const row = { locdate: '20261225', dateName: '기독탄신일', isHoliday: 'Y' };
+  it.each([
+    undefined, null, {}, { items: null }, { items: {} }, { items: '' }, { items: '', totalCount: 1 },
+    { items: { item: null } }, { items: { item: [] }, totalCount: 2 },
+    { items: { item: row }, totalCount: 0 }, { items: { item: row }, totalCount: 2 },
+    { items: { item: [row, null] } }, { items: { item: [row, { ...row, dateName: ' ' }] } },
+    { items: { item: { ...row, locdate: '2026-12-25' } } },
+    { items: { item: { ...row, locdate: 20261130 } } },
+    { items: { item: { ...row, isHoliday: 'unknown' } } },
+  ])('비정상 응답 #%#은 실패를 알리고 캐시하지 않는다', async body => {
+    const { service, kv } = setup({ '2026-12': { response: { header: { resultCode: '00' }, body } } });
+    expect(await service.between('2026-12-25', '2026-12-25')).toEqual({ holidays: [], failed: true });
+    expect(kv.data.size).toBe(0);
+  });
+
+  it('윤일과 문자열 건수는 허용하고 존재하지 않는 날짜는 거절한다', () => {
+    const response = (locdate: number) => ({ response: { header: { resultCode: '00' },
+      body: { items: { item: { ...row, locdate } }, totalCount: '1' } } });
+    expect(parseHolidayResponse(response(20240229))?.[0]?.date).toBe('2024-02-29');
+    expect(parseHolidayResponse(response(20260229))).toBeNull();
+  });
+
+  it.each(['<OpenAPI_ServiceResponse>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</OpenAPI_ServiceResponse>',
+    {response:{header:{resultCode:'30'}}}, 'fail', 'throw', '{broken'])(
+    '인증 오류, 장애, 파싱 실패 후 정상 재조회 가능 #%#', async failure => {
+      const responses: Record<string, unknown> = { '2026-12': failure };
+      const { service, kv, calls } = setup(responses);
+      const query = () => service.between('2026-12-25','2026-12-25');
+      expect((await query()).failed).toBe(true);
+      expect(kv.data.size).toBe(0);
+      responses['2026-12'] = ONE;
+      expect(await query()).toEqual({failed:false, holidays:[{date:'2026-12-25',name:'기독탄신일',substitute:false}]});
+      expect(calls).toHaveLength(2);
+    });
 
   it('캐시: 처음엔 호출, 다음엔 호출 없음, 31일 뒤엔 다시 호출', async () => {
     const { service, calls, kv, setNow } = setup({ '2026-12': ONE });

@@ -17,7 +17,7 @@ interface CacheEntry {
   holidays: Holiday[];
 }
 
-const API_URL = 'http://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService/getRestDeInfo';
+const API_URL = 'https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService/getRestDeInfo';
 const CACHE_DAYS = 30;
 const TIMEOUT_MS = 3000;
 const DAY_MS = 86_400_000;
@@ -36,21 +36,37 @@ function monthsBetween(from: IsoDate, to: IsoDate): string[] {
   return months;
 }
 
-/** 특일 정보 응답 → Holiday[]. items는 ''(없음), {item:{}}(하나), {item:[]}(여럿) 세 형태다 */
-export function parseHolidayResponse(json: unknown): Holiday[] | null {
-  const response = (json as { response?: { header?: { resultCode?: unknown }; body?: { items?: unknown } } } | null)?.response;
-  if (!response || String(response.header?.resultCode) !== '00') return null;
-  const items = response.body?.items;
-  if (items === '' || items === undefined || items === null) return [];
-  const raw = (items as { item?: unknown }).item;
-  const list = raw === undefined ? [] : Array.isArray(raw) ? raw : [raw];
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** 빈 달과 불완전한 응답을 구분한다. 한 행이라도 손상되면 그 달 전체를 캐시하지 않는다. */
+export function parseHolidayResponse(json: unknown, month?: string): Holiday[] | null {
+  if (!record(json) || !record(json.response)) return null;
+  const { header, body } = json.response;
+  if (!record(header) || header.resultCode !== '00' || !record(body)) return null;
+  const { items, totalCount } = body;
+  const raw = items === '' ? [] : record(items) ? items.item : undefined;
+  if (raw == null) return null;
+  const list = Array.isArray(raw) ? raw : [raw];
+  // 페이지 누락이나 양수 건수와 빈 목록의 모순을 정상으로 취급하지 않는다.
+  if (totalCount !== undefined && totalCount !== list.length && totalCount !== String(list.length)) return null;
+  if (!list.length && totalCount === undefined) return null;
+
   const holidays: Holiday[] = [];
-  for (const it of list as { locdate?: unknown; dateName?: unknown; isHoliday?: unknown }[]) {
-    if (it.isHoliday !== 'Y') continue;
-    const d = String(it.locdate ?? '');
-    if (!/^\d{8}$/.test(d)) continue;
-    const name = String(it.dateName ?? '');
-    holidays.push({ date: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`, name, substitute: name.includes('대체') });
+  for (const item of list) {
+    if (!record(item)) return null;
+    const { locdate, dateName, isHoliday } = item;
+    if (isHoliday !== 'Y' && isHoliday !== 'N') return null;
+    if (typeof locdate !== 'number' && typeof locdate !== 'string') return null;
+    const d = String(locdate);
+    if (!/^\d{8}$/.test(d)) return null;
+    const date = d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8);
+    const ms = Date.parse(date + 'T00:00:00Z');
+    if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== date) return null;
+    if (month && date.slice(0, 7) !== month) return null;
+    if (typeof dateName !== 'string' || !dateName.trim()) return null;
+    if (isHoliday === 'Y') holidays.push({ date, name: dateName.trim(), substitute: dateName.includes('대체') });
   }
   return holidays;
 }
@@ -80,10 +96,10 @@ export function createHolidayService(opts: HolidayServiceOptions): HolidayPort {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
     try {
-      const res = await doFetch(url, { signal: ctrl.signal });
+      const res = await doFetch(url, { signal: ctrl.signal, redirect: 'error' });
       if (!res.ok) return null;
       // 키가 틀리면 _type=json이어도 XML 오류가 온다 → JSON 해석 실패로 처리
-      return parseHolidayResponse(JSON.parse(await res.text()));
+      return parseHolidayResponse(JSON.parse(await res.text()), month);
     } catch {
       return null;
     } finally {
