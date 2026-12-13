@@ -79,7 +79,8 @@ export function createGoogleCalendar(opts: GoogleCalendarOptions): CalendarPort 
       await response.body?.cancel();
       if (response.status === 401) throw new ToolFailure('E_AUTH');
       if (response.status === 410 || response.status === 404) return response;
-      const delay = retryDelays[attempt];
+      // 생성이 이미 반영된 뒤 5xx가 올 수 있어 POST는 자동으로 반복하지 않는다.
+      const delay = method === 'POST' ? undefined : retryDelays[attempt];
       if (delay === undefined || (response.status !== 429 && response.status < 500)) {
         throw new ToolFailure('E_CALENDAR');
       }

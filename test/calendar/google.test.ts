@@ -99,6 +99,12 @@ describe('Google Calendar A1', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('생성 응답이 503이면 같은 POST를 재전송하지 않는다', async () => {
+    const { api, calls } = mock([503, timed]);
+    await expect(api.insert(draft)).rejects.toMatchObject({ code: 'E_CALENDAR' });
+    expect(calls.map((call) => call.method)).toEqual(['POST']);
+  });
+
   it('네트워크 오류 메시지에 원문을 노출하지 않는다', async () => {
     await expect(mock([new Error('회의실')]).api.get('x')).rejects.toMatchObject({ message: 'E_CALENDAR' });
   });
