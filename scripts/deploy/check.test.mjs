@@ -42,3 +42,11 @@ test('checks effective redaction and validates production authentication', () =>
   assert.ok(issues.some((issue) => issue.includes('GOOGLE_CLIENT_SECRET')));
   assert.equal(issues.join('').includes('synthetic-secret'), false);
 });
+
+test('evaluation placeholders do not obstruct a production-only release', () => {
+  const config = sample();
+  config.env.eval.kv_namespaces[0].id = '0'.repeat(31) + '3';
+  config.env.eval.kv_namespaces[1].id = '0'.repeat(31) + '4';
+  assert.deepEqual(configIssues(config, schema, 'production'), []);
+  assert.equal(configIssues(config, schema, 'eval').length, 2);
+});

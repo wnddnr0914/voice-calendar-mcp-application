@@ -25,7 +25,7 @@ function reportIds(config, name, issues) {
     const entries = bindings.filter((entry) => entry?.binding === binding);
     const id = entries[0]?.id;
     if (entries.length !== 1 || typeof id !== 'string' || !/^[\da-f]{32}$/i.test(id) || /^0{31}[\da-f]$/i.test(id)) {
-      issues.push(name + '의 ' + binding + '에 실제 KV ID를 지정하세요.');
+      issues?.push(name + '의 ' + binding + '에 실제 KV ID를 지정하세요.');
     } else {
       ids.push(id.toLowerCase());
     }
@@ -34,9 +34,11 @@ function reportIds(config, name, issues) {
 }
 
 /** Inspect both public release environments without accessing an account. */
-export function configIssues(config, wranglerSchema) {
+export function configIssues(config, wranglerSchema, selectedEnvironment) {
   const issues = [];
-  const ids = environments.flatMap((environment) => reportIds(config, environment, issues));
+  const checkedEnvironments = selectedEnvironment ? [selectedEnvironment] : environments;
+  const ids = environments.flatMap((environment) =>
+    reportIds(config, environment, checkedEnvironments.includes(environment) ? issues : undefined));
   if (new Set(ids).size !== ids.length) issues.push('운영 OAuth, 운영 앱, 평가 OAuth, 평가 앱에 서로 다른 KV를 연결하세요.');
 
   const names = environments.map((environment) => config.env?.[environment]?.name);
@@ -47,7 +49,7 @@ export function configIssues(config, wranglerSchema) {
   if (wranglerSchema?.definitions?.Observability?.properties?.redact_query_string?.type !== 'boolean') {
     issues.push('설치된 Wrangler에서 observability.redact_query_string 지원을 확인할 수 없습니다.');
   }
-  for (const environment of environments) {
+  for (const environment of checkedEnvironments) {
     const settings = config.env?.[environment];
     const vars = settings?.vars;
     if (vars?.AUTH_MODE !== 'oauth' || vars?.EVAL_MODE !== (environment === 'eval' ? '1' : '0')) {
@@ -113,7 +115,7 @@ function main([environment, ...flags]) {
     const config = ts.parseConfigFileTextToJson('wrangler.jsonc', readFileSync(resolve(root, 'wrangler.jsonc'), 'utf8'));
     if (config.error) throw new Error('Invalid configuration');
     const schema = JSON.parse(readFileSync(resolve(wranglerRoot, 'config-schema.json'), 'utf8'));
-    issues = configIssues(config.config, schema);
+    issues = configIssues(config.config, schema, environment);
   } catch {
     console.error('wrangler.jsonc와 설치된 Wrangler 스키마를 읽을 수 없습니다.');
     return 1;
@@ -124,7 +126,7 @@ function main([environment, ...flags]) {
     for (const issue of issues) console.error(issue);
     return 1;
   }
-  console.info(flags.length ? '운영·평가 로컬 설정 확인 완료. Worker secret 이름은 별도 확인이 필요합니다.'
+  console.info(flags.length ? environment + ' 로컬 설정 확인 완료. Worker secret 이름은 별도 확인이 필요합니다.'
     : environment + ' 로컬 설정 및 필수 secret 이름 확인 완료');
   return 0;
 }

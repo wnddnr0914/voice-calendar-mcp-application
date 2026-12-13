@@ -4,10 +4,11 @@
 
 ## 시작 전 확인 (PowerShell 7)
 
-릴리스 worktree에서 아래 명령을 실행한다. 로컬 검사에서 실제 KV ID 네 개, 서로 다른 Worker 이름, 환경별 인증 모드, 로그 쿼리 보호 설정과 설치된 Wrangler의 지원 여부를 점검한다.
+릴리스 worktree에서 아래 명령을 실행한다. 로컬 검사에서 선택한 환경의 KV ID 두 개, 환경 간 KV 재사용 여부, 인증 모드, 로그 쿼리 보호 설정과 설치된 Wrangler의 지원 여부를 점검한다.
 
 ```powershell
 node scripts/deploy/check.mjs production --offline
+node scripts/deploy/check.mjs eval --offline
 node --test scripts/deploy/check.test.mjs
 npm run check
 npm run eval:validate
@@ -16,7 +17,7 @@ npx wrangler deploy --dry-run --env eval --outdir dist/eval
 node test/server/release-workerd.mjs
 ```
 
-`--offline`은 계정 연결 없이 두 환경의 로컬 설정을 검사한다. 자리표시자 KV ID가 남아 있으면 종료 코드 1을 반환한다. 마지막 명령은 직전에 생성한 Worker 번들을 Miniflare에서 실행한다. OAuth와 캘린더 요청은 로컬 가짜 응답으로 처리한다.
+`--offline`은 계정 연결 없이 선택한 환경의 로컬 설정을 검사한다. 해당 환경에 자리표시자 KV ID가 남아 있으면 종료 코드 1을 반환한다. 마지막 명령은 직전에 생성한 Worker 번들을 Miniflare에서 실행한다. OAuth와 캘린더 요청은 로컬 가짜 응답으로 처리한다.
 
 ## 1. Google Cloud
 
@@ -74,6 +75,8 @@ npm run deploy -- --secrets-file $productionSecretFile
 node scripts/deploy/check.mjs production
 Invoke-RestMethod https://voice-calendar-mcp.voice-calendar-dev.workers.dev/health
 
+node scripts/deploy/check.mjs eval --offline
+if ($LASTEXITCODE -ne 0) { throw '평가 환경 배포 점검에서 차단 항목을 발견했습니다.' }
 npm run deploy:eval -- --secrets-file $evalSecretFile
 node scripts/deploy/check.mjs eval
 Invoke-RestMethod https://voice-calendar-mcp-eval.voice-calendar-dev.workers.dev/health
