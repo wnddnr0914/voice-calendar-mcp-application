@@ -1,6 +1,6 @@
 {
   "name": "voice-calendar",
-  "version": "0.1.0",
-  "description": "한국어 음성으로 Google 캘린더 일정을 등록·조회·변경·취소하는 원격 MCP 서버(voice-calendar)와 사용 규칙 Skill",
+  "version": "0.2.0",
+  "description": "한국어 음성으로 Google 캘린더 일정을 등록·조회·변경·삭제하는 원격 MCP 서버(voice-calendar)와 승인·정정·되돌리기 규칙 Skill",
   "keywords": ["calendar", "voice", "korean", "google-calendar", "mcp"]
 }
