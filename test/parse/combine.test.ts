@@ -65,7 +65,7 @@ describe('parse 조합 (기준 2026-12-12 토 09:00)', () => {
     ['내일 오후 세 시 아니면 네 시', [{ date: '2026-12-13', time: '15:00' }, { date: '2026-12-13', time: '16:00', assumed: true }]],
     ['모레 이틀 뒤 오후 세 시', [{ date: '2026-12-14', time: '15:00' }]],
     ['발표 이 주 전 오후 세 시에 점검', [{ time: '15:00', anchor: { query: '발표', offset: '-P14D' } }]],
-    ['교내 행사 일주일 전에 준비', [{ anchor: { query: '행사', offset: '-P7D' } }]],
+    ['교내 행사 일주일 전에 준비', [{ anchor: { query: '교내 행사', offset: '-P7D' } }]],
     ['매주 금요일 1월 8일부터 오후 세 시 2월까지', [
       { date: '2027-01-08', time: '15:00', stated: { month: 1, day: 8 },
         recurrence: { freq: 'weekly', by_weekday: ['FR'], until: '2027-02-28' } },

@@ -50,6 +50,12 @@ describe('extractFestival', () => {
     [DEC, '삼일절, 3·1절', [{ date: '2027-03-01' }, { date: '2027-03-01' }]],
     [DEC, '신정동 카페', []],
     [DEC, '대체공휴일에', []],
+    // 안전 개선: 기념일 추가
+    [DEC, '새해 첫날', [{ date: '2027-01-01' }]],
+    [DEC, '노동절', [{ date: '2027-05-01' }]],
+    [DEC, '어버이날', [{ date: '2027-05-08' }]],
+    [DEC, '스승의 날', [{ date: '2027-05-15' }]],
+    [DEC, '제헌절', [{ date: '2027-07-17' }]],
     [DEC, '추석', [{ date: '2027-09-15' }]],
     [DEC, '추석 전날 점심', [{ date: '2027-09-14' }]],
     [DEC, '정월 대보름', [{ date: '2027-02-20' }]],
@@ -74,5 +80,16 @@ describe('extractFestival', () => {
   it('span과 reason', () => {
     const [p] = extractFestival({ text: '추석 전날 점심', corrections: [] }, ctx(DEC));
     expect(p).toMatchObject({ span: [0, 5], reason: 'rule:festival.chuseok.eve' });
+  });
+});
+describe('음력 기념일 추가', () => {
+  it.each([
+    ['부처님 오신 날 열 시', 4, 8, '2027-05-13'],
+    ['석가탄신일', 4, 8, '2027-05-13'],
+    ['칠석에', 7, 7, '2027-08-08'],
+  ] as [string, number, number, string][])('%s', (text, month, day, solar) => {
+    const lunar: LunarPort = { ...fakeLunar, toSolar: (y, m, d) => (y === 2027 && m === month && d === day ? solar : null) };
+    const parts = extractFestival({ text, corrections: [] }, { ...ctx(DEC), lunar });
+    expect(parts.map(brief)).toEqual([{ date: solar }]);
   });
 });
