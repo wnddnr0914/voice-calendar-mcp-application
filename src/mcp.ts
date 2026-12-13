@@ -4,7 +4,6 @@
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpAgent } from 'agents/mcp';
-import type { AuthProps } from './auth';
 import {
   NotImplementedError,
   ToolFailure,
@@ -14,7 +13,7 @@ import {
   type ToolErrorCode,
   type ToolResult,
 } from './contracts';
-import { createDeps } from './deps';
+import { createDeps, logTool, type SessionProps } from './deps';
 import { TOOL_DESCRIPTIONS } from './tool-descriptions';
 import { TOOLS } from './tools';
 
@@ -31,7 +30,9 @@ const ERROR_SPEAK: Record<ToolErrorCode, string> = {
   E_INTERNAL: '문제가 생겨서 처리하지 못했어요.',
 };
 
-export async function runTool(tool: ToolDef, rawInput: unknown, deps: Deps): Promise<ToolResult> {
+/** 검증된 입력만 실행하고 결과를 한 줄 로그로 기록한다. */
+export async function runTool(tool: ToolDef, rawInput: unknown, deps: Deps | (() => Promise<Deps>)): Promise<ToolResult> {
+  let log = typeof deps === 'function' ? logTool : deps.log;
   const started = performance.now();
   let result: ToolResult;
   const parsed = tool.schema.safeParse(rawInput ?? {});
@@ -43,7 +44,9 @@ export async function runTool(tool: ToolDef, rawInput: unknown, deps: Deps): Pro
     };
   } else {
     try {
-      result = await tool.handler(parsed.data, deps);
+      const resolved = typeof deps === 'function' ? await deps() : deps;
+      log = resolved.log;
+      result = await tool.handler(parsed.data, resolved);
     } catch (err) {
       if (err instanceof NotImplementedError) result = notImplementedResult(err.wp);
       else if (err instanceof ToolFailure)
@@ -51,7 +54,7 @@ export async function runTool(tool: ToolDef, rawInput: unknown, deps: Deps): Pro
       else result = { status: 'error', speak: ERROR_SPEAK.E_INTERNAL, data: { error_code: 'E_INTERNAL' } };
     }
   }
-  deps.log({
+  log({
     tool: tool.name,
     status: result.status,
     codes: (result.issues ?? []).map((i) => i.code),
@@ -61,7 +64,7 @@ export async function runTool(tool: ToolDef, rawInput: unknown, deps: Deps): Pro
   return result;
 }
 
-export class VoiceCalendarMCP extends McpAgent<Env, unknown, AuthProps> {
+export class VoiceCalendarMCP extends McpAgent<Env, unknown, SessionProps> {
   server = new McpServer({ name: 'voice-calendar', version: '0.1.0' });
 
   async init(): Promise<void> {
@@ -74,7 +77,7 @@ export class VoiceCalendarMCP extends McpAgent<Env, unknown, AuthProps> {
           annotations: tool.annotations,
         },
         (async (input: unknown) => {
-          const result = await runTool(tool, input, createDeps(this.env, this.props));
+          const result = await runTool(tool, input, () => createDeps(this.env, this.props));
           return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
         }) as never,
       );

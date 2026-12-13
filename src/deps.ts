@@ -1,35 +1,95 @@
 /**
- * 요청마다 Deps를 만든다 (소유: I1). 지금은 C0의 개발용 버전이다:
- * 어댑터(A1~A5)가 아직 없으므로 포트를 부르면 NotImplementedError가 난다.
- * I1이 실제 어댑터와 평가 모드(D-19)를 연결한다. 명세: docs/wp/I1.md
+ * 사용자별 포트와 평가 상태를 조립한다 (소유: I1). 명세: docs/wp/I1.md
  */
-import { NotImplementedError, type Deps } from './contracts';
-import type { AuthProps } from './auth';
+import { z } from 'zod';
+import { getGoogleAccessToken, type AuthProps } from './auth';
+import { createGoogleCalendar } from './calendar';
+import { IsoDateTimeSchema, ToolFailure, type Deps, type Holiday, type LogEntry, type TravelFixture } from './contracts';
+import { createFixtureHolidays, createHolidayService } from './kr/holidays';
+import { createLunar } from './kr/lunar';
+import { createHistoryStore, createRulesStore, createTokenStore } from './store';
+import { createFixtureTravel, createKakaoTravel } from './travel';
 
-/** 현재 시각을 +09:00 ISO 문자열로. 이 파일 밖에서는 new Date()를 쓰지 않는다 (D-01) */
+export type SessionProps = Pick<AuthProps, 'user_id'>;
+
+function toSeoul(time: number): string {
+  return new Date(time + 9 * 3_600_000).toISOString().slice(0, 19) + '+09:00';
+}
+
+/** 현재 시각을 +09:00 ISO 문자열로 반환한다 (D-01). */
 export function nowSeoul(): string {
-  return new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 19) + '+09:00';
+  return toSeoul(Date.now());
 }
 
-function unimplemented<T extends object>(wp: string): T {
-  return new Proxy({} as T, {
-    get: (_t, prop) => () => {
-      throw new NotImplementedError(wp, String(prop));
-    },
-  });
+export const evalStateSchema = z.strictObject({
+  now: IsoDateTimeSchema.refine((value) => {
+    const time = Date.parse(value);
+    return Number.isFinite(time) && toSeoul(time).slice(0, value.length - 6) === value.slice(0, -6);
+  }).nullable().optional(),
+  calendar_id: z.string().min(1).max(1024).regex(/^[^\s/?#]+$/).refine((value) => value !== '.' && value !== '..').optional(),
+});
+
+function holidaysFixture(): Holiday[] {
+  try {
+    // esbuild는 E3 파일이 있으면 이 정적 경로를 번들하고, 없으면 런타임 예외를 아래에서 처리한다.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('../eval/holidays.json') as Holiday[];
+  } catch {
+    return [];
+  }
 }
 
-export function createDeps(env: Env, _props: AuthProps | undefined): Deps {
+function travelFixture(): TravelFixture[] {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('../eval/travel-fixtures.json') as TravelFixture[];
+  } catch {
+    return [];
+  }
+}
+
+/** D-20에 정의된 도구 실행 메타데이터만 기록한다. */
+export function logTool(entry: LogEntry): void {
+  console.log(JSON.stringify(entry));
+}
+
+/** 인증된 사용자의 저장소, 시각, 외부 서비스 포트를 만든다. */
+export async function createDeps(env: Env, props?: SessionProps): Promise<Deps> {
+  const uid = props?.user_id ?? 'u_dev';
+  const evalMode = env.EVAL_MODE === '1';
+  const rawState = evalMode ? await env.KV.get('eval:state') : null;
+  const state = rawState === null ? {} : evalStateSchema.parse(JSON.parse(rawState));
+  const clock = { now: () => state.now ?? nowSeoul() };
+  const rules = createRulesStore(env.KV, uid);
+  const travel = evalMode
+    ? createFixtureTravel(travelFixture())
+    : await rules.get().then(({ rules }) => createKakaoTravel({
+        apiKey: env.KAKAO_REST_API_KEY ?? '',
+        places: rules.places,
+        enabled: rules.travel.check,
+      }));
+
   return {
-    clock: { now: nowSeoul },
-    calendar: unimplemented('A1'),
-    holidays: unimplemented('A2'),
-    lunar: unimplemented('A3'),
-    travel: unimplemented('A4'),
-    tokens: unimplemented('A5'),
-    history: unimplemented('A5'),
-    rules: unimplemented('A5'),
-    log: (entry) => console.log(JSON.stringify(entry)),
-    eval_mode: env.EVAL_MODE === '1',
+    clock,
+    calendar: createGoogleCalendar({
+      async getAccessToken() {
+        if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENC_KEY) {
+          throw new ToolFailure('E_AUTH');
+        }
+        return getGoogleAccessToken(env, uid);
+      },
+      calendarId: state.calendar_id ?? 'primary',
+      evalMode,
+    }),
+    holidays: evalMode
+      ? createFixtureHolidays(holidaysFixture())
+      : createHolidayService({ kv: env.KV, serviceKey: env.HOLIDAY_API_KEY ?? '', clock }),
+    lunar: createLunar(),
+    travel,
+    rules,
+    tokens: createTokenStore(env.KV, clock, uid),
+    history: createHistoryStore(env.KV, uid, clock),
+    log: logTool,
+    eval_mode: evalMode,
   };
 }
