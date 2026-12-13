@@ -3,6 +3,7 @@
  * 입력은 P1이 정규화한 문장(Normalized.text)이다. 기준 일정을 찾고 날짜를 계산하는 일은 서버(T3)가 한다.
  */
 import type { Extractor, Part } from '../../contracts';
+import { isFestivalName } from './festival';
 
 type AnchorPart = Extract<Part, { kind: 'anchor' }>;
 
@@ -14,12 +15,11 @@ const NOT_ANCHOR_WORDS = new Set([
   '오늘', '내일', '모레', '글피', '어제', '지금', '그', '이', '이번', '다음', '지난', '오전', '오후',
   '아침', '점심', '저녁', '밤', '새벽', '낮', '그럼', '그러면', '그냥', '약', '대략', '딱', '정확히',
   '한', '아마', '음', '어', '그리고', '그래서', '다시', '일단', '한번', '좀', '꼭', '부터', '지금부터',
-  '설', '설날', '추석', '대보름', '단오',
 ]);
 
-/** `<명사> N(일|주|달|개월|시간[ 반| M분]|분) (전|뒤|후)` */
+/** `<명사> N(일|주|주일|달|개월|시간[ 반| M분]|분) (전|뒤|후)` */
 const OFFSET_RE =
-  /(?<!\S)(\S+) (\d{1,3}) ?(?:(일|주|달|개월)|시간(?: ?(반)| ?(\d{1,2})분)?|(분)) ?(전|뒤|후)/g;
+  /(?<!\S)(\S+) (\d{1,3}) ?(?:(주일|일|주|달|개월)|시간(?: ?(반)| ?(\d{1,2})분)?|(분)) ?(전|뒤|후)/g;
 /** `<명사> 전날`, `<명사> 다음 날`, `<명사> 당일` */
 const DAY_RE = /(?<!\S)(\S+) (전날|다음 ?날|당일)/g;
 
@@ -28,7 +28,7 @@ function queryOf(word: string): string | null {
   // 끝의 '의'는 조사인지 낱말(회의)인지 알 수 없으므로 자르지 않는다
   const q = word.replace(/[,.!?]+$/, '');
   if (q === '' || q.length > 50) return null;
-  if (/^\d/.test(q) || /요일$|욜$/.test(q) || NOT_ANCHOR_WORDS.has(q)) return null;
+  if (/^\d/.test(q) || /요일$|욜$/.test(q) || NOT_ANCHOR_WORDS.has(q) || isFestivalName(q)) return null;
   return q;
 }
 
@@ -46,7 +46,7 @@ export const extractAnchor: Extractor = (n) => {
     const unit = m[3];
     if (unit === '달' || unit === '개월') continue; // 달 단위 역산은 지원하지 않는다
     if (unit === '일') offset = `P${num}D`;
-    else if (unit === '주') offset = `P${num * 7}D`;
+    else if (unit === '주' || unit === '주일') offset = `P${num * 7}D`;
     else if (m[6]) offset = `PT${num}M`;
     else {
       const extra = m[4] ? 30 : m[5] ? Number(m[5]) : 0;
