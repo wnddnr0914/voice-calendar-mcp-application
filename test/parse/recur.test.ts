@@ -62,6 +62,9 @@ describe('끝 조건 (기준 2026-12-12)', () => {
     ['매일 올해까지', { freq: 'daily', until: '2026-12-31' }],
     ['매주 화요일 1월 15일까지', { freq: 'weekly', by_weekday: ['TU'], until: '2027-01-15' }],
     ['매주 화요일 2028년 2월 29일까지', { freq: 'weekly', by_weekday: ['TU'], until: '2028-02-29' }],
+    // 안전 개선: 요일 범위 반복
+    ['월요일부터 금요일까지 매일 9시', { freq: 'weekly', by_weekday: ['MO', 'TU', 'WE', 'TH', 'FR'] }],
+    ['토요일부터 월요일까지 매일', { freq: 'weekly', by_weekday: ['MO', 'SA', 'SU'] }],
     ['매주 화요일 10번', { freq: 'weekly', by_weekday: ['TU'], count: 10 }],
     ['매일 5회', { freq: 'daily', count: 5 }],
     ['매주 월요일 3번만', { freq: 'weekly', by_weekday: ['MO'], count: 3 }],
@@ -72,7 +75,7 @@ describe('끝 조건 (기준 2026-12-12)', () => {
     expect(recurOf(text)).toEqual(expected);
   });
 
-  it.each(['3월까지', '10번', '다음 주 화요일 3시', '2번째 회의', '1일에 2번'])('반복이 없으면 조각 없음: %s', (text) => {
+  it.each(['3월까지', '10번', '다음 주 화요일 3시', '2번째 회의', '1일에 2번', '월요일부터 수요일까지 출장', '매달 5번째 화요일'])('반복이 없으면 조각 없음: %s', (text) => {
     expect(recurOf(text)).toBeNull();
   });
 
