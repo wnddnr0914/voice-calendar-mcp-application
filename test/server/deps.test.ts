@@ -16,7 +16,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('uses a fixed clock and fixtures in evaluation, guards the calendar until it is used', async () => {
   const { env, kv } = makeEnv('1');
-  await kv.put('eval:state', JSON.stringify({ now, calendar_id: 'voice-test@example.com' }));
+  await kv.put('eval:state', JSON.stringify({ now, calendar_id: 'voice-test@group.calendar.google.com' }));
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
   const deps = await createDeps(env, { user_id: uid });
@@ -54,7 +54,7 @@ it('isolates KV state per user and degrades without holiday and Kakao keys', asy
 
 it.each(['0', '1'] as const)('calls the selected Calendar API as the authenticated user (EVAL_MODE=%s)', async (mode) => {
   const { env, kv } = makeEnv(mode);
-  await kv.put('eval:state', JSON.stringify({ now, calendar_id: 'voice-test@example.com' }));
+  await kv.put('eval:state', JSON.stringify({ now, calendar_id: 'voice-test@group.calendar.google.com' }));
   env.GOOGLE_CLIENT_ID = 'fake-id';
   env.GOOGLE_CLIENT_SECRET = 'fake-secret';
   env.TOKEN_ENC_KEY = btoa('x'.repeat(32));
@@ -69,9 +69,40 @@ it.each(['0', '1'] as const)('calls the selected Calendar API as the authenticat
   const deps = await createDeps(env, { user_id: uid });
   await expect(deps.calendar.insert({ title: '치과', start, end })).resolves.toMatchObject({ start, end });
   const [url, init] = fetch.mock.calls[0]!;
-  const selected = mode === '1' ? 'voice-test%40example.com' : 'primary';
+  const selected = mode === '1' ? 'voice-test%40group.calendar.google.com' : 'primary';
   expect(new URL(String(url)).pathname).toBe('/calendar/v3/calendars/' + selected + '/events');
   expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer fake-google-token');
   const payload = JSON.parse(String(init?.body));
   expect(payload.extendedProperties?.private?.vc_eval).toBe(mode === '1' ? '1' : undefined);
+});
+
+it('does not use Google when evaluation state has no calendar or contains a primary calendar', async () => {
+  const { env, kv } = makeEnv('1');
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const deps = await createDeps(env, { user_id: uid });
+  await expect(deps.calendar.list({ from: now, to: '2026-12-14T15:00:00+09:00' }))
+    .rejects.toMatchObject({ code: 'E_CALENDAR' });
+  await expect(deps.calendar.insert({ title: 'test', start: now, end: '2026-12-13T16:00:00+09:00' }))
+    .rejects.toMatchObject({ code: 'E_CALENDAR' });
+  await kv.put('eval:state', JSON.stringify({ now, calendar_id: 'primary' }));
+  await expect(createDeps(env, { user_id: uid })).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('scopes evaluation tokens and undo history to the chosen calendar', async () => {
+  const { env, kv } = makeEnv('1');
+  await kv.put('eval:state', JSON.stringify({ now, calendar_id: 'one@group.calendar.google.com' }));
+  const one = await createDeps(env, { user_id: uid });
+  const action = { kind: 'delete', scope: 'this', target_id: 'fixture' } as const;
+  const { token } = await one.tokens.issue(action);
+  const entry = { id: 'test', at: now, kind: 'delete', summary: 'fixture' } as const;
+  await one.history.push(entry);
+
+  await kv.put('eval:state', JSON.stringify({ now, calendar_id: 'two@group.calendar.google.com' }));
+  const two = await createDeps(env, { user_id: uid });
+  expect(await two.history.peekLast()).toBeNull();
+  expect(await two.tokens.consume(token)).toEqual({ ok: false, reason: 'tampered' });
+  expect(await one.tokens.consume(token)).toEqual({ ok: true, action });
+  expect(await one.history.peekLast()).toEqual(entry);
 });

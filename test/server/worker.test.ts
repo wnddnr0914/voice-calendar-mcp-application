@@ -89,7 +89,7 @@ it('keeps health public and protects MCP in production and on non-local developm
 
 it('restricts evaluation state and bearer access to a configured evaluation deployment', async () => {
   const { request, kv, env } = setup({ EVAL_MODE: '1', EVAL_SECRET: evalSecret });
-  const state = { now: '2026-12-13T09:30+09:00', calendar_id: 'fixture@example.com' };
+  const state = { now: '2026-12-13T09:30+09:00', calendar_id: 'fixture@group.calendar.google.com' };
   const post = (value: unknown, secret = evalSecret) => request('/__eval/state', {
     ...json(value), headers: { 'x-eval-secret': secret },
   });
@@ -97,7 +97,9 @@ it('restricts evaluation state and bearer access to a configured evaluation depl
   expect(await kv.get('eval:state')).toBeNull();
   expect((await request('/__eval/state')).status).toBe(405);
   expect((await post({ now: '2026-02-31T12:00:00+09:00' })).status).toBe(400);
-  expect((await post({ calendar_id: '..' })).status).toBe(400);
+  for (const invalid of ['..', 'primary', 'person@example.test']) {
+    expect((await post({ calendar_id: invalid })).status).toBe(400);
+  }
   expect((await post(state)).status).toBe(200);
   expect(JSON.parse((await kv.get('eval:state'))!)).toEqual(state);
   expect((await post({ now: null })).status).toBe(200);
