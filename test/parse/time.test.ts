@@ -74,6 +74,8 @@ const EXTRA: [string, Brief[]][] = [
   ['밤 1시', [t('01:00', false, true)]],
   ['새벽 1시', [t('01:00')]],
   ['30분 앞당겨 줘', []],
+  ['30분 일찍 시작', []],
+  ['1시간 늦게 시작', []],
   ['15분 늦춰 줘', []],
   ['새벽 12시', [t('00:00', false, true)]],
   ['24시', [t('00:00', false, true)]],
@@ -103,5 +105,28 @@ describe('extractTime', () => {
     expect(q).toMatchObject({ span: [0, 2], reason: 'rule:time.ampm_default' });
     expect(r).toMatchObject({ span: [5, 9], reason: 'rule:time.range' });
     for (const part of [p, q, r]) expect(part?.reason).toMatch(/^rule:time\./);
+  });
+});
+
+// 뜻이 둘인 시각은 times 2개로 낸다(같은 날 시각 후보 2개 → V1이 고르게 한다)
+describe('뜻이 둘인 시각', () => {
+  it.each([
+    ['오전 12시', ['00:00', '12:00']],
+    ['오전 12시 15분', ['00:15', '12:15']],
+    ['3시 10분 전에 도착', ['15:10', '14:50']],
+    ['오후 5시 5분 전', ['17:05', '16:55']],
+    ['3시 30분 전', ['15:30', '14:30']],
+    // 30분을 넘는 'M분 전'은 '되기 전'으로 쓰지 않는다
+    ['3시 40분 전', ['15:40']],
+    ['3시 10분', ['15:10']],
+    ['오후 12시', ['12:00']],
+  ] as [string, string[]][])('%s', (text, times) => {
+    const parts = run(text).filter((p) => p.kind === 'time');
+    expect(parts.map((p) => (p.kind === 'time' ? p.times : []))).toEqual([times]);
+  });
+
+  it('`3시 10분 전`은 시각 조각이 `전`까지 차지한다(P4의 `10분 전` 기간보다 길다)', () => {
+    const [p] = run('3시 10분 전에');
+    expect(p?.span).toEqual([0, 8]);
   });
 });

@@ -9,11 +9,14 @@ type DurationPart = Extract<Part, { kind: 'duration' }>;
 
 const AM_MARKERS = new Set(['오전', '아침', '새벽']);
 const MARKER_BEFORE = /(오전|아침|새벽|오후|낮|저녁|밤) ?$/;
-/** `H시`, `H시 반`, `H시 M분`. `시간`은 제외 */
-const CLOCK_RE = /(?<!\d)(\d{1,2})시(?!간)(?: ?(반)| ?(\d{1,2})분)?|정오|자정/g;
+/**
+ * `H시`, `H시 반`, `H시 M분`. `시간`은 제외.
+ * `H시 M분 전`(4번 묶음)은 'H시 M분'과 'H시 되기 M분 전' 두 뜻이라 둘 다 후보로 낸다
+ */
+const CLOCK_RE = /(?<!\d)(\d{1,2})시(?!간)(?: ?(반)| ?(\d{1,2})분( ?전(?=$|[^가-힣]|에|엔|까지))?)?|정오|자정/g;
 const DURATION_RE = /(?<!\d)(\d{1,3})시간(?: ?(반)| ?(\d{1,2})분)?|(?<!\d)(\d{1,4})분/g;
-/** 기간 오프셋과 일정 변경의 이동량은 일정 길이가 아니다. */
-const NOT_DURATION_AFTER = /^ ?(?:뒤|후|전|마다|앞당(?:기|겨)|당(?:기|겨)|늦(?:추|춰)|미(?:루|뤄))/;
+/** 기간 오프셋과 일정 변경의 이동량(`30분 앞당겨`, `30분 일찍`)은 일정 길이가 아니다. */
+const NOT_DURATION_AFTER = /^ ?(?:뒤|후|전|마다|앞당(?:기|겨)|당(?:기|겨)|늦(?:추|춰|게)|미(?:루|뤄)|일찍|빨리|먼저)/;
 /** 두 시각 사이: `3시부터 5시까지`, `3시~5시`, `3시에서 5시` */
 const RANGE_BETWEEN = /^ ?(?:부터|에서|~|-) ?$/;
 
@@ -27,6 +30,8 @@ interface Clock {
   rule: string;
   /** 표지어 없는 1~12시 원래 값(범위 끝 계산용) */
   rawMinutes: number;
+  /** 뜻이 둘인 시각의 다른 해석(분). 있으면 후보 2개로 내서 묻게 한다 */
+  alt?: number;
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0');
@@ -42,7 +47,8 @@ function resolveClock(hour: number, minute: number, marker: string | undefined, 
   if (hour === 24) return { ...base, minutes: 1440 + minute, assumed: false, rule: 'rule:time.24h' };
   if (hour === 0 || hour > 12) return { ...base, minutes: raw, assumed: false, rule: 'rule:time.24h' };
   if (hour === 12) {
-    if (marker === '오전') return { ...base, minutes: minute, assumed: false, rule: 'rule:time.midnight' };
+    // '오전 12시'는 0시(규정)와 낮 12시(입말) 두 뜻으로 쓰인다. 하나로 확정하지 않는다
+    if (marker === '오전') return { ...base, minutes: minute, alt: 720 + minute, assumed: false, rule: 'rule:time.am12_ambiguous' };
     if (marker === '밤' || marker === '새벽') return { ...base, minutes: 1440 + minute, assumed: false, rule: 'rule:time.midnight' };
     return { ...base, minutes: raw, assumed: false, rule: 'rule:time.noon' };
   }
@@ -76,7 +82,12 @@ function findClocks(text: string, rules: Rules): Clock[] {
     const before = MARKER_BEFORE.exec(text.slice(0, m.index));
     const marker = before?.[1];
     const start = before ? m.index - before[0].length : m.index;
-    clocks.push({ start, end, ...resolveClock(hour, minute, marker, rules) });
+    const clock: Clock = { start, end, ...resolveClock(hour, minute, marker, rules) };
+    if (m[4] && minute >= 1 && minute <= 30 && clock.alt === undefined) {
+      clock.alt = clock.minutes - 2 * minute;
+      clock.rule = 'rule:time.minutes_before_ambiguous';
+    }
+    clocks.push(clock);
   }
   return clocks;
 }
@@ -84,7 +95,7 @@ function findClocks(text: string, rules: Rules): Clock[] {
 function timePart(c: Clock, rule = c.rule): TimePart {
   const part: TimePart = {
     kind: 'time',
-    times: [hhmm(c.minutes)],
+    times: c.alt === undefined ? [hhmm(c.minutes)] : [hhmm(c.minutes), hhmm(c.alt)],
     ampm_assumed: c.assumed,
     span: [c.start, c.end],
     reason: rule,
