@@ -3,6 +3,7 @@
  * 추출기 조각들을 겹침 정리 → 날짜 × 시각 조합 → 지난 후보 버리기 → 같은 후보 합치기 순서로 후보로 만든다.
  */
 import type { Candidate, HHmm, IsoDate, ParseContext, Part, Recurrence, Weekday } from '../contracts';
+import type { RecurrencePart } from './extract/recur.js';
 
 /** 추출기 순서(겹침이 같은 길이일 때 앞쪽이 이긴다) 표시가 붙은 조각 */
 export interface TaggedPart {
@@ -105,9 +106,10 @@ export function combine(tagged: readonly TaggedPart[], ctx: ParseContext): Candi
   const { today, minutes: nowMinutes } = seoulNow(ctx.now);
 
   const recur = parts.find((p): p is Extract<Part, { kind: 'recur' }> => p.kind === 'recur');
-  // 반복 표현 안의 날짜 조각(`매월 마지막 금요일`의 `금요일`, 끝 조건 `1월 15일까지`)은 날짜가 아니다
+  // 반복 본문과 끝 조건에 속한 날짜 조각만 거른다. 그 사이에 말한 시작일은 남긴다.
+  const expressionSpans = recur ? (recur as Partial<RecurrencePart>).expressionSpans ?? [recur.span] : [];
   const dateParts = parts.filter(
-    (p): p is DatePart => p.kind === 'date' && !(recur && inside(p.span, recur.span)),
+    (p): p is DatePart => p.kind === 'date' && !expressionSpans.some((span) => inside(p.span, span)),
   );
   const timeParts = parts.filter((p): p is TimePart => p.kind === 'time');
   const duration = parts.find((p) => p.kind === 'duration');

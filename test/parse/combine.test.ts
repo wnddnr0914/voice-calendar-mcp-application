@@ -57,6 +57,18 @@ describe('parse 조합 (기준 2026-12-12 토 09:00)', () => {
     ['매주 화요일 1월 15일까지', [{ date: '2026-12-15', recurrence: { freq: 'weekly', by_weekday: ['TU'], until: '2027-01-15' } }]],
     ['회의 1시간 전 오후 2시', [{ time: '14:00', anchor: { query: '회의', offset: '-PT1H' } }]],
     ['세 시간 뒤 알림', [{ date: '2026-12-12', time: '12:00' }]],
+    ['내일 밤 한 시에 통화', [{ date: '2026-12-14', time: '01:00' }]],
+    ['내일 새벽 한 시에 통화', [{ date: '2026-12-13', time: '01:00' }]],
+    ['내일 오전 열두 시에 알림', [{ date: '2026-12-13', time: '00:00' }]],
+    ['모레 오후 세 시 아니 오전 열 시 상담', [{ date: '2026-12-14', time: '10:00' }]],
+    ['내일 오후 세 시 아니면 네 시', [{ date: '2026-12-13', time: '15:00' }, { date: '2026-12-13', time: '16:00', assumed: true }]],
+    ['모레 이틀 뒤 오후 세 시', [{ date: '2026-12-14', time: '15:00' }]],
+    ['발표 이 주 전 오후 세 시에 점검', [{ time: '15:00', anchor: { query: '발표', offset: '-P14D' } }]],
+    ['교내 행사 일주일 전에 준비', [{ anchor: { query: '행사', offset: '-P7D' } }]],
+    ['매주 금요일 1월 8일부터 오후 세 시 2월까지', [
+      { date: '2027-01-08', time: '15:00', stated: { month: 1, day: 8 },
+        recurrence: { freq: 'weekly', by_weekday: ['FR'], until: '2027-02-28' } },
+    ]],
   ] as [string, ReturnType<typeof brief>[]][])('%s', (text, expected) => {
     expect(parse(text, ctx()).map(brief)).toEqual(expected);
   });
@@ -80,6 +92,10 @@ describe('기준 2026-12-13 일 09:00', () => {
       ['2026-12-22', '15:00'],
     ]);
     expect(r[0]?.reason).toContain('rule:relative.week_start');
+    const sunday = ctx('2026-12-13T09:00:00+09:00');
+    expect(parse('이번 주 토요일 오후 세 시', sunday).map((c) => c.date)).toEqual(['2026-12-19']);
+    expect(parse('다음 주 화요일 오후 세 시', { ...sunday, explicit: ['week_start'] }).map((c) => c.date))
+      .toEqual(['2026-12-15']);
   });
 });
 
