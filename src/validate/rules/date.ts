@@ -171,6 +171,9 @@ const parserDisagree = rule((ctx) => {
 
   if (dated.some((c) => c.date === first.date && (c.time === undefined || c.time === first.time))) return null;
   const c = dated[0] as (typeof dated)[number];
+  if (c.date !== first.date && c.reason.split(',').includes('rule:combine.implicit_date')) {
+    return { code: 'PARSER_DISAGREE', severity: 'block', detail: '날짜 재확인 필요', data: { reason: 'mismatch', date_required: true } };
+  }
   if (c.date === first.date && c.time !== undefined && c.ampm_assumed) {
     const [h, m] = c.time.split(':').map(Number) as [number, number];
     if (Math.abs(h * 60 + m - first.minutes) === 720) {

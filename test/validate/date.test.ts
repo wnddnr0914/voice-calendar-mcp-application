@@ -214,10 +214,10 @@ describe('PARSER_DISAGREE: 같은 날 시각 고르기', () => {
     expect(codes(ctx({ parsed: [cand('2026-12-15', '15:00'), cand('2026-12-15', '15:00')] }))).toEqual([]);
   });
 
-  it('날짜를 말하지 않은 시각만 답하면(implicit_date) 시각이 같을 때 통과, 다르면 mismatch', () => {
+  it('날짜를 말하지 않은 시각만 답하면(implicit_date) 제안 날짜가 다를 때 재질문', () => {
     const answer = [cand('2026-12-12', '15:00', { reason: 'rule:combine.implicit_date,rule:time.ampm_default', ampm_assumed: true, confidence: 1 })];
-    expect(codes(ctx({ parsed: answer, occurrences: occ('2026-12-13', '15:00', '16:00') }))).not.toContain('PARSER_DISAGREE');
-    expect(issue(ctx({ parsed: answer, occurrences: occ('2026-12-13', '16:00', '17:00') }), 'PARSER_DISAGREE')?.data).toEqual({ reason: 'mismatch' });
+    expect(codes(ctx({ parsed: answer, occurrences: occ('2026-12-13', '15:00', '16:00') }))).toContain('PARSER_DISAGREE');
+    expect(issue(ctx({ parsed: answer, occurrences: occ('2026-12-13', '16:00', '17:00') }), 'PARSER_DISAGREE')?.data).toEqual({ reason: 'mismatch', date_required: true });
     // 날짜를 말한 후보는 그대로 날짜도 비교한다
     const said = [cand('2026-12-12', '15:00', { reason: 'rule:relative.day_word', confidence: 1 })];
     expect(issue(ctx({ parsed: said, occurrences: occ('2026-12-13', '15:00', '16:00') }), 'PARSER_DISAGREE')?.data).toEqual({ reason: 'mismatch' });
