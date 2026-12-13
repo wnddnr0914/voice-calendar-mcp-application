@@ -1,0 +1,62 @@
+[
+  {
+    "from": "강남",
+    "to": "판교",
+    "mode": "car",
+    "minutes": 40
+  },
+  {
+    "from": "강남",
+    "to": "여의도",
+    "mode": "car",
+    "minutes": 35
+  },
+  {
+    "from": "강남",
+    "to": "본사",
+    "mode": "car",
+    "minutes": 25
+  },
+  {
+    "from": "강남",
+    "to": "성수",
+    "mode": "car",
+    "minutes": 25
+  },
+  {
+    "from": "판교",
+    "to": "여의도",
+    "mode": "car",
+    "minutes": 50
+  },
+  {
+    "from": "판교",
+    "to": "본사",
+    "mode": "car",
+    "minutes": 30
+  },
+  {
+    "from": "판교",
+    "to": "성수",
+    "mode": "car",
+    "minutes": 45
+  },
+  {
+    "from": "여의도",
+    "to": "본사",
+    "mode": "car",
+    "minutes": 30
+  },
+  {
+    "from": "여의도",
+    "to": "성수",
+    "mode": "car",
+    "minutes": 35
+  },
+  {
+    "from": "본사",
+    "to": "성수",
+    "mode": "car",
+    "minutes": 20
+  }
+]

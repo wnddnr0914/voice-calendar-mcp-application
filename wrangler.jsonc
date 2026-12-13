@@ -19,7 +19,7 @@
     "AUTH_MODE": "none",
     "EVAL_MODE": "0"
   },
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "redact_query_string": true },
   "env": {
     // 운영: OAuth 필수, 평가 모드 꺼짐
     "production": {
@@ -29,8 +29,8 @@
         "bindings": [{ "name": "MCP_OBJECT", "class_name": "VoiceCalendarMCP" }]
       },
       "kv_namespaces": [
-        { "binding": "OAUTH_KV", "id": "00000000000000000000000000000001" },
-        { "binding": "KV", "id": "00000000000000000000000000000002" }
+        { "binding": "OAUTH_KV", "id": "5cdc7e502a7c435b8860d3a8ba9bd9a8" },
+        { "binding": "KV", "id": "9f353d2a94bb489db9cfb00dcedb6f21" }
       ]
     },
     // 평가: 테스트 캘린더 전용 배포. now·이동 시간을 고정할 수 있다 (docs/decisions.md D-19)
