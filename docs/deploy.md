@@ -2,6 +2,22 @@
 
 운영은 `voice-calendar-mcp.voice-calendar-dev.workers.dev`, 평가는 `voice-calendar-mcp-eval.voice-calendar-dev.workers.dev`를 쓴다. 운영은 허용된 Google 계정의 기본 캘린더를 사용하고 평가 엔드포인트를 404로 응답한다. 평가는 아래 순서에서 별도의 테스트 캘린더를 지정한다.
 
+## 시작 전 확인 (PowerShell 7)
+
+릴리스 worktree에서 아래 명령을 실행한다. 로컬 검사에서 실제 KV ID 네 개, 서로 다른 Worker 이름, 환경별 인증 모드, 로그 쿼리 보호 설정과 설치된 Wrangler의 지원 여부를 점검한다.
+
+```powershell
+node scripts/deploy/check.mjs production --offline
+node --test scripts/deploy/check.test.mjs
+npm run check
+npm run eval:validate
+npx wrangler deploy --dry-run --env production --outdir dist/production
+npx wrangler deploy --dry-run --env eval --outdir dist/eval
+node test/server/release-workerd.mjs
+```
+
+`--offline`은 계정 연결 없이 두 환경의 로컬 설정을 검사한다. 자리표시자 KV ID가 남아 있으면 종료 코드 1을 반환한다. 마지막 명령은 직전에 생성한 Worker 번들을 Miniflare에서 실행한다. OAuth와 캘린더 요청은 로컬 가짜 응답으로 처리한다.
+
 ## 1. Google Cloud
 
 1. Google Calendar API를 사용 설정한다. OAuth 동의 화면의 테스트 사용자에 연결할 Google 계정을 등록한다. 앱 요청 범위는 `openid`, `email`, `https://www.googleapis.com/auth/calendar.events`이다.
@@ -23,7 +39,7 @@ npx wrangler kv namespace create OAUTH_KV --env eval
 npx wrangler kv namespace create KV --env eval
 ```
 
-C0 담당이 `wrangler.jsonc`의 `env.production.kv_namespaces`와 `env.eval.kv_namespaces`에서 각 바인딩의 `id`를 바꾼다. 운영은 끝자리가 1·2인 자리표시자, 평가는 3·4인 자리표시자다. 최상위 개발 블록은 로컬 전용 값으로 둔다. `OAUTH_KV`는 MCP 등록·grant용이고 `KV`는 규칙·토큰·암호화한 Google 토큰·평가 상태 저장용이다. [Cloudflare KV 문서](https://developers.cloudflare.com/kv/get-started/)
+이 릴리스를 배포할 담당자가 `wrangler.jsonc`의 `env.production.kv_namespaces`와 `env.eval.kv_namespaces`에서 각 바인딩의 `id`를 바꾼다. 운영은 끝자리가 1·2인 자리표시자, 평가는 3·4인 자리표시자다. 최상위 개발 블록은 로컬 전용 값으로 둔다. `OAUTH_KV`는 MCP 등록·grant용이고 `KV`는 규칙·토큰·암호화한 Google 토큰·평가 상태 저장용이다. [Cloudflare KV 문서](https://developers.cloudflare.com/kv/get-started/)
 
 ```powershell
 node scripts/deploy/check.mjs production --kv-only
@@ -44,19 +60,16 @@ node scripts/deploy/check.mjs eval --kv-only
 
 환경별로 별도의 난수를 만들고 비밀 값은 개인 비밀 저장소에 둔다. 배포한 Worker의 개별 값을 등록하거나 바꾸려면 해당 환경에 `npx wrangler secret put <이름> --env production` 또는 `--env eval`을 실행하고 프롬프트에 값을 입력한다. 이 명령은 새 Worker 버전을 즉시 활성화한다. 키를 명령줄 인수로 넘기거나, 문서·채팅·로그·Git에 복사하지 않는다. 암호화 키를 바꾸면 사용자에게 Google 재연결이 필요하다. [Wrangler Secret 문서](https://developers.cloudflare.com/workers/wrangler/commands/workers/#secret)
 
-Cloudflare가 OAuth 콜백 URL의 일회용 코드와 상태 값을 로그·트레이스에 기록하지 않도록 C0 설정에서 `observability.redact_query_string: true`를 지정한다. 도구 로그의 상태와 처리 시간은 계속 확인할 수 있다. [Cloudflare Worker 관측 설정](https://developers.cloudflare.com/api/workers/methods/create/)
+릴리스는 Cloudflare의 `observability.redact_query_string: true`를 두 환경에 상속한다. 이 설정은 OAuth 콜백 URL의 쿼리 값이 로그·트레이스에 남는 것을 막는다. 앱 도구 로그에는 도구 이름, 상태, 이슈·오류 코드, 처리 시간만 남긴다. [Cloudflare Worker 관측 설정](https://developers.cloudflare.com/api/workers/methods/create/)
 
 ## 4. 운영 배포 후 평가 배포
 
 처음 배포할 때는 저장소 외부에 환경별 JSON secret 파일을 만들고, 위 표의 변수 이름을 키로 넣는다. 배포 시점에 `--secrets-file`로 전달하면 소스와 secret을 한 버전으로 올릴 수 있다. 이미 필수 secret이 등록된 환경은 파일 옵션을 생략하고 배포한다.
 
 ```powershell
-npm run check
-npm run build
-npx wrangler deploy --dry-run --env production --outdir dist/production
-npx wrangler deploy --dry-run --env eval --outdir dist/eval
-
-# KV 검사와 계정 설정을 확인한 후 실제 배포한다.
+# KV와 로컬 보안 설정이 확인된 뒤 실제 배포한다.
+node scripts/deploy/check.mjs production --offline
+if ($LASTEXITCODE -ne 0) { throw '로컬 배포 점검에서 차단 항목을 발견했습니다.' }
 npm run deploy -- --secrets-file $productionSecretFile
 node scripts/deploy/check.mjs production
 Invoke-RestMethod https://voice-calendar-mcp.voice-calendar-dev.workers.dev/health
@@ -68,7 +81,7 @@ Invoke-RestMethod https://voice-calendar-mcp-eval.voice-calendar-dev.workers.dev
 
 `$productionSecretFile`과 `$evalSecretFile`에는 로컬 JSON 파일의 경로를 지정한다. `/health`는 두 환경 모두 `ok: true`, `auth_mode: oauth`여야 한다. `eval_mode`는 운영 `0`, 평가 `1`이다. 운영에서 인증 없이 `/mcp`를 요청하면 401, `/__eval/state`는 404여야 한다.
 
-기존 Worker로 돌아가야 할 경우 `npx wrangler deployments list --env production`에서 이전 버전 ID를 확인하고 `npx wrangler rollback <VERSION_ID> --env production`을 실행한다. 평가 롤백은 `--env eval`을 사용한다. 캘린더와 KV 데이터 변경은 별도로 처리한다. [Cloudflare 롤백 문서](https://developers.cloudflare.com/workers/wrangler/commands/workers/#rollback)
+배포나 검증이 실패하면 먼저 `/health`와 인증 없는 `/mcp`, `/__eval/state` 응답을 확인한다. 이전 정상 Worker가 있으면 `npx wrangler deployments list --env production`에서 정상 버전 ID를 골라 `npx wrangler rollback $previousVersionId --env production`을 실행한다. 평가 환경에서는 전용 캘린더 보호가 적용된 버전으로만 되돌린다. 랭글러 롤백은 코드 버전을 바꾸므로 캘린더와 KV 상태는 별도로 확인한다. [Cloudflare 롤백 문서](https://developers.cloudflare.com/workers/wrangler/commands/workers/#rollback)
 
 ## 5. Claude 웹에서 연결하고 스마트폰에서 확인
 
@@ -79,7 +92,7 @@ Invoke-RestMethod https://voice-calendar-mcp-eval.voice-calendar-dev.workers.dev
 
 ## 6. 평가 계정 연결과 I2 테스트
 
-평가 배포에서는 먼저 테스트 캘린더를 지정하고 나서 커넥터를 호출한다. 서버의 미지정 기본값은 `primary`다. 다음 PowerShell 예시는 현재 프로세스에 안전하게 주입한 `EVAL_SECRET`과 `EVAL_CALENDAR_ID`를 사용한다.
+평가 배포에서는 먼저 전용 보조 캘린더를 지정하고 커넥터를 호출한다. `calendar_id`는 `@group.calendar.google.com`으로 끝나야 한다. 값이 없으면 캘린더 요청은 `E_CALENDAR`로 차단되고, `primary`나 개인 계정 이메일을 평가 상태에 보내면 400을 반환한다. 평가 상태의 캘린더를 바꾸면 기존 캘린더에서 받은 토큰과 되돌리기 이력은 새 캘린더에 적용되지 않는다. 다음 PowerShell 예시는 현재 프로세스에 주입한 `EVAL_SECRET`과 `EVAL_CALENDAR_ID`를 사용한다.
 
 ```powershell
 $evalBody = @{ calendar_id = $env:EVAL_CALENDAR_ID; now = '2026-12-13T09:00:00+09:00' } | ConvertTo-Json
@@ -87,21 +100,33 @@ Invoke-RestMethod -Method Post -Uri https://voice-calendar-mcp-eval.voice-calend
   -Headers @{ 'x-eval-secret' = $env:EVAL_SECRET } -ContentType 'application/json' -Body $evalBody
 ```
 
-평가 주소 `https://voice-calendar-mcp-eval.voice-calendar-dev.workers.dev/mcp`를 별도 커넥터로 추가한다. `ALLOWED_EMAILS`의 첫 Google 계정으로 한 번 OAuth를 완료하면 Google 토큰이 평가 `KV`에 암호화되어 저장된다. 이후 평가 러너는 `Authorization: Bearer <EVAL_SECRET>`으로 연결할 수 있다. 시각을 초기화할 때도 같은 테스트 캘린더 ID를 본문에 포함하고 `now`만 `null`로 바꾼다.
+평가 주소 `https://voice-calendar-mcp-eval.voice-calendar-dev.workers.dev/mcp`를 별도 커넥터로 추가한다. `ALLOWED_EMAILS`의 첫 Google 계정으로 한 번 OAuth를 완료하면 Google 토큰이 평가 `KV`에 암호화되어 저장된다. 이후 평가 러너는 `Authorization: Bearer <EVAL_SECRET>`으로 연결할 수 있다. 시각을 초기화할 때도 같은 테스트 캘린더 ID를 본문에 포함하고 `now`만 `null`로 바꾼다. 상태 본문은 전체를 교체하므로 ID를 생략한 갱신은 캘린더 연결을 해제한다.
 
 I2는 Worker와 독립적으로 실행한다. `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_EVAL_REFRESH_TOKEN`, `EVAL_CALENDAR_ID`를 로컬 프로세스에 넣고 `npm run test:integration`을 실행한다. refresh token은 해당 웹 클라이언트의 `calendar.events` 권한으로 별도 Google 테스트 계정에서 발급한다. `KAKAO_REST_API_KEY`가 있으면 성능 시나리오가 실제 카카오 API를 쓰며, 없으면 이동 고정값을 쓴다. I2는 전후로 전용 캘린더의 `vc_eval=1` 일정을 정리하므로 온라인 평가와 동시에 실행하지 않는다. 현재는 실계정 검증과 p95 측정이 남아 있다.
 
 별도로 refresh token을 발급할 때 [Google OAuth Playground](https://developers.google.com/oauthplayground/)에서 자체 OAuth 웹 클라이언트를 선택하고, 해당 클라이언트의 승인된 리디렉션 URI에 `https://developers.google.com/oauthplayground`를 추가한다. 테스트 계정으로 `https://www.googleapis.com/auth/calendar.events`를 승인하고 승인 코드를 토큰으로 교환한다. 발급된 refresh token은 평가용 로컬 프로세스에만 주입한다. [Google 웹 서버 OAuth 문서](https://developers.google.com/identity/protocols/oauth2/web-server)
 
-## 7. 스마트폰 시연 및 확인 기록
+## 7. 스마트폰 음성 시연 3분
 
-1. **등록 전** 테스트 Google 계정의 기본 캘린더에 시연 일정이 없는지 확인한다.
-2. 스마트폰 Claude 음성 모드에서 “내일 오후 세 시에 치과 잡아 줘”라고 말한다. 2026년 12월 13일 시연이면 12월 14일 월요일 오후 3시가 확인 문장에 나와야 한다. 승인 전에 캘린더가 그대로인지 확인한다.
-3. “응”이라고 말한 뒤 새 일정이 같은 날짜와 시간에 한 건만 생겼는지 확인한다. 캘린더 기본 시간대가 다르면 한국 시각으로 환산한다.
-4. “내일 치과 일정 언제야?”라고 조회한다. 이어서 “방금 등록한 거 되돌려 줘”라고 말하고 시연 일정이 사라졌는지 확인한다.
+시작 전에 웹 OAuth를 완료하고 스마트폰 Claude 앱에서 운영 커넥터를 켠다. 별도 테스트 Google 계정의 기본 캘린더에서 시연 전 상태를 확인한다.
 
-| 관문 | 상태 | 기록할 내용 |
-| --- | --- | --- |
-| 운영 서버의 실제 Claude OAuth | 미검증 | 날짜, 커넥터 연결 여부 |
-| 스마트폰 음성 첫 등록 | 미검증 | 기기·앱 버전, 확인 문장, 승인 전후 캘린더 상태 |
-| 도구 호출 기록 | 미검증 | `prepare_event`, `confirm` 결과 상태만 기록 |
+| 시간 | 발화와 확인 |
+| --- | --- |
+| 0:00–0:50 | “내일 오후 세 시에 치과 예약 잡아 줘.” 12월 13일 시연이면 Claude가 **12월 14일 월요일 오후 3시**로 읽어야 한다. 승인하기 전에 캘린더에 새 일정이 없는지 확인한다. |
+| 0:50–1:40 | “응.” 등록 완료 뒤 같은 제목·시각의 일정이 **한 건**인지 확인한다. “내일 치과 일정 언제야?”라고 말해 조회한다. |
+| 1:40–2:35 | “내일 치과 예약을 오후 네 시로 옮겨 줘.” 변경 시간을 읽어 주면 “응”이라고 답하고 캘린더의 시간을 확인한다. |
+| 2:35–3:00 | “방금 변경 되돌려 줘.” 오후 3시로 돌아왔는지 확인한다. |
+
+승인한 뒤 오류가 나면 다시 등록하기 전에 캘린더를 한 번 조회한다. Calendar가 생성 뒤 오류를 보내는 경우 이 릴리스는 같은 POST를 자동 재전송하지 않는다. 같은 승인 토큰은 세션을 바꿔도 한 번만 처리된다. 두 번의 별도 승인에는 각각 쓰기가 실행될 수 있다.
+
+## 8. 검증 기록
+
+| 수준 | 결과 |
+| --- | --- |
+| D-44 해석기 단독 | 원본 240행 재측정, 공식 채점 196/208 (94.2%). |
+| 서비스 수준 | `npm test -- test/server/eval-service.test.ts`로 시드 역산 7건, 수정 3건, 이동 2건을 고정 입력으로 검증한다. |
+| Workerd 및 MCP 전송 | `node test/server/release-workerd.mjs`로 OAuth·도구 10개·승인·격리·E3 번들 검사를 재현한다. |
+| 실계정 Calendar 및 p95 | 인증과 실제 테스트 캘린더가 있어야 실행할 수 있다. |
+| 운영 Claude OAuth 및 스마트폰 음성 | 배포 후 계정과 기기에서 확인한다. 앱 버전, 확인 문장, 승인 전후 상태와 도구 결과 상태만 기록한다. |
+
+서비스 수준 테스트는 모델이 역산·수정 인수를 전달하는 지점부터 검증한다. 이동 2건은 원래 시각의 경고, 날짜를 생략한 단독 답변의 차단, 날짜와 새 시각을 다시 말했을 때의 검증 및 승인을 검사한다. 원래 맥락을 기억해 날짜를 다시 확인하는 대화와 스마트폰 음성 인식은 실제 Claude 검증에서 확인한다.
