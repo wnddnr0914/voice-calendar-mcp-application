@@ -83,6 +83,23 @@ node scripts/deploy/check.mjs eval --kv-only
 
 릴리스는 Cloudflare의 `observability.redact_query_string: true`를 두 환경에 상속한다. 이 설정은 OAuth 콜백 URL의 쿼리 값이 로그·트레이스에 남는 것을 막는다. 앱 도구 로그에는 도구 이름, 상태, 이슈·오류 코드, 처리 시간만 남긴다. [Cloudflare Worker 관측 설정](https://developers.cloudflare.com/api/workers/methods/create/)
 
+### 기존 운영 Worker의 공휴일 조회 활성화
+
+[한국천문연구원 특일 정보](https://www.data.go.kr/data/15012690/openapi.do)의 공식 서비스 주소는 HTTPS이며 제공 형식은 XML로 표기된다. 이 구현은 공휴일 조회에 `_type=json`을 요청한다. XML이나 오류 응답은 공휴일 0건으로 처리하지 않는다. 키를 등록하기 전에 실제 JSON 호환성을 확인한다.
+
+저장소 루트에서 Windows PowerShell과 Node.js 22.12 이상을 사용한다. 첫 명령은 모의 입력으로만 동작한다. 두 번째 명령은 실행자가 일반 인증키(Decoding)를 숨김 입력하면 2026년 12월 한 달만 HTTPS로 한 번 조회한다.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy\check-holiday.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy\check-holiday.ps1 -Live
+```
+
+키를 명령줄에 쓰지 않는다. 키는 자식 프로세스의 표준 입력으로 전달하고 URL과 응답 원문은 출력하지 않는다. 이 검사는 로컬에서 실제 공휴일 모듈을 사용하며 Cloudflare KV와 Google Calendar에 접근하지 않는다. 12월 25일을 실제 공휴일로 확인해야 성공한다. XML 오류나 키 승인 지연 등으로 실패하면 배포를 보류한다.
+
+운영 반영은 별도 승인 후에만 진행한다. 현재 활성 버전과 이전 정상 버전 ID를 기록하고, 운영 기준과 비교하여 공휴일 변경만 있는지 확인한다. **기존 HTTP 버전에 키를 먼저 등록하지 않는다.** 기존 운영 Secret을 유지한 채 HTTPS 수정본을 먼저 배포하고 4절의 운영 검사를 통과한 뒤, 운영 Worker의 Secret에 `HOLIDAY_API_KEY` 하나만 추가한다. 최초 배포 스크립트는 사용하지 않는다. Secret 변경도 새 배포이므로 이전 HTTP 버전이 트래픽을 받지 않는지 확인한다.
+
+반영 후 공휴일과 평일을 각각 등록 준비까지만 진행하고 승인하지 않는다. 공휴일 이름과 실패 경고를 구분해 확인한다. 장애가 발생하면 키 등록 직전의 HTTPS 버전으로 복구하고 설정을 확인한다. 30일 월별 캐시와 API 장애 시 기존 캐시 우선 정책은 유지된다. 해당 월 캐시가 없고 API가 실패하면 기존 실패 안내가 나와야 한다.
+
 ## 4. 운영 배포 후 평가 배포
 
 위 최초 운영 배포 도구를 쓰지 않고 수동으로 처음 배포할 때는 저장소 외부에 환경별 JSON secret 파일을 만들고, 위 표의 변수 이름을 키로 넣는다. 배포 시점에 `--secrets-file`로 전달하면 소스와 secret을 한 버전으로 올릴 수 있다. 이미 필수 secret이 등록된 환경은 파일 옵션을 생략하고 배포한다.
