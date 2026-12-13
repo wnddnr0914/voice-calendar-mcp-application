@@ -4,6 +4,24 @@
 
 **운영 시연만 할 때**는 production의 KV 두 개와 필수 Secret 다섯 개, Google 웹 클라이언트의 운영 콜백만 준비한다. 아래 eval 명령과 6절은 생략한다. 평가 전용 캘린더와 EVAL_SECRET은 필요 없다. 로컬 release-workerd 검사는 두 환경의 dry-run 번들을 모두 사용하며 실제 평가 계정 없이 실행된다. workers.dev 하위 도메인이 다르면 콜백, 검사 주소와 커넥터 주소를 함께 바꾼다.
 
+## Windows 최초 운영 배포
+
+최초 배포는 한 사람만 실행한다. 이 스크립트는 기존 Worker를 업데이트하지 않는다. Node.js 22.12 이상과 저장소 의존성이 설치되고, 운영 KV 두 개를 만든 계정에 Wrangler가 로그인되어 있어야 한다. Google Calendar API를 켜고 OAuth 테스트 사용자에 로그인할 이메일을 등록한다. 웹 클라이언트에 `https://voice-calendar-mcp.voice-calendar-dev.workers.dev/callback`을 등록한 뒤 JSON을 다운로드한다. 다른 workers.dev 하위 도메인을 쓰는 경우 스크립트의 운영 주소와 Google 설정을 먼저 맞춘다.
+
+저장소 루트에서 Windows PowerShell로 실행한다.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy\first-production.ps1
+```
+
+1. 창에서 Google OAuth **웹 애플리케이션** JSON을 고른다. 창을 닫으면 경로를 직접 입력할 수 있다. 경로 입력도 비워 두면 취소된다. 파일 내용은 붙여넣지 않는다.
+2. 실제 Google 로그인에 사용할 이메일 한 개를 입력한다. 대상 계정의 KV 이름과 ID, Worker 존재 여부와 Secret 목록을 조회한다. 조회 실패나 기존 Worker가 확인되면 중단한다.
+3. 표시된 운영 주소가 맞을 때만 대문자 `DEPLOY`를 입력한다. 다른 답은 취소다. 승인 후 계정 상태를 다시 확인하고 서로 독립적인 32바이트 키 두 개를 만든다. 이때 다른 컴퓨터에서 동시에 배포하지 않는다. 원격 조회와 배포는 별도 요청이다.
+4. Windows 사용자 전용 폴더에 임시 JSON을 만들어 Wrangler에 파일 경로만 전달한다. 성공·실패 시 삭제하며 원본 OAuth 파일은 그대로 둔다. 강제 종료나 정전으로 남은 경우 해당 실행의 `%LOCALAPPDATA%\vc-first-…\secrets.json`을 직접 정리한다.
+5. 필수 Secret 이름 5개, 운영 health, 무인증 MCP 401, 평가 경로 404를 확인한 뒤 성공 메시지가 나오면 5절로 이동한다. 검증 실패나 통신 중단 시 Cloudflare에서 활성 버전을 먼저 확인하고 4절의 점검과 복구 절차를 따른다. 기존 Worker에 최초 배포를 재시도하거나 암호화 키를 다시 생성하지 않는다.
+
+가짜 입력으로 빌드만 확인하려면 같은 명령 끝에 `-DryRun`을 붙인다. 이 모드는 실제 OAuth 파일 선택과 계정 조회를 건너뛴다. 개발용 회귀 검사는 `node --test scripts/deploy/check.test.mjs scripts/deploy/first-production.test.mjs`로 실행한다.
+
 ## 시작 전 확인 (PowerShell 7)
 
 릴리스 worktree에서 아래 명령을 실행한다. 로컬 검사에서 선택한 환경의 KV ID 두 개, 환경 간 KV 재사용 여부, 인증 모드, 로그 쿼리 보호 설정과 설치된 Wrangler의 지원 여부를 점검한다.
@@ -42,7 +60,7 @@ npx wrangler kv namespace create OAUTH_KV --env eval
 npx wrangler kv namespace create KV --env eval
 ```
 
-이 릴리스를 배포할 담당자가 `wrangler.jsonc`의 `env.production.kv_namespaces`와 `env.eval.kv_namespaces`에서 각 바인딩의 `id`를 바꾼다. 운영은 끝자리가 1·2인 자리표시자, 평가는 3·4인 자리표시자다. 최상위 개발 블록은 로컬 전용 값으로 둔다. `OAUTH_KV`는 MCP 등록·grant용이고 `KV`는 규칙·토큰·암호화한 Google 토큰·평가 상태 저장용이다. [Cloudflare KV 문서](https://developers.cloudflare.com/kv/get-started/)
+이 릴리스를 배포할 담당자가 `wrangler.jsonc`의 `env.production.kv_namespaces`와 `env.eval.kv_namespaces`에서 각 바인딩의 `id`를 바꾼다. 운영 ID 두 개는 설정되어 있다. 평가 ID는 끝자리가 3·4인 자리표시자다. 최상위 개발 블록은 로컬 전용 값으로 둔다. `OAUTH_KV`는 MCP 등록·grant용이고 `KV`는 규칙·토큰·암호화한 Google 토큰·평가 상태 저장용이다. [Cloudflare KV 문서](https://developers.cloudflare.com/kv/get-started/)
 
 ```powershell
 node scripts/deploy/check.mjs production --kv-only
@@ -67,7 +85,7 @@ node scripts/deploy/check.mjs eval --kv-only
 
 ## 4. 운영 배포 후 평가 배포
 
-처음 배포할 때는 저장소 외부에 환경별 JSON secret 파일을 만들고, 위 표의 변수 이름을 키로 넣는다. 배포 시점에 `--secrets-file`로 전달하면 소스와 secret을 한 버전으로 올릴 수 있다. 이미 필수 secret이 등록된 환경은 파일 옵션을 생략하고 배포한다.
+위 최초 운영 배포 도구를 쓰지 않고 수동으로 처음 배포할 때는 저장소 외부에 환경별 JSON secret 파일을 만들고, 위 표의 변수 이름을 키로 넣는다. 배포 시점에 `--secrets-file`로 전달하면 소스와 secret을 한 버전으로 올릴 수 있다. 이미 필수 secret이 등록된 환경은 파일 옵션을 생략하고 배포한다.
 
 ```powershell
 # KV와 로컬 보안 설정이 확인된 뒤 실제 배포한다.
