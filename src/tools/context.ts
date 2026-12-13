@@ -109,7 +109,14 @@ export async function buildValidationContext(input: BuildContextInput, deps: Dep
     : Promise.resolve({holidays:[],failed:false});
   const events = nearby(dates,input,deps);
   const {rules,explicit} = await state;
-  const candidates = utterance?.trim() ? parse(utterance,{now,rules,explicit,lunar:deps.lunar}) : [];
+  const parseContext = { now, rules, explicit, lunar: deps.lunar };
+  let candidates = utterance?.trim() ? parse(utterance, parseContext) : [];
+  const target = target_matches?.length === 1 ? target_matches[0] : undefined;
+  if (action === 'update' && target && candidates.some(c => c.reason.includes('rule:combine.implicit_date'))) {
+    // 수정에서 날짜를 생략한 시각은 이미 찾은 일정의 날짜를 기준으로 해석한다.
+    const [year, month, day] = date(target.start).split('-');
+    candidates = parse(`${year}년 ${month}월 ${day}일 ${utterance}`, parseContext);
+  }
   const corrected = Promise.all(candidates.map(async c => {
     const candidate: ValidationContext['parsed'][number] = {...c};
     if (!c.date && c.anchor) {

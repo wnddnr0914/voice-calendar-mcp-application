@@ -57,3 +57,13 @@ it('별칭과 역산, 고정 시각 및 일반 후보 보존',async()=>{
   expect(ctx.parsed[0]).toEqual(plain);
   expect(ctx.parsed[1]).toMatchObject({date:'2026-12-15',time:'12:30'});
 });
+
+it('날짜 없는 수정 시각은 유일하게 선택된 일정 날짜로 다시 해석한다', async () => {
+  const {deps} = setup([]);
+  const implicit = {date:'2026-12-16', time:'16:00', ampm_assumed:false, confidence:1, reason:'rule:combine.implicit_date'};
+  const resolved = {...implicit, date:'2026-12-15', reason:'rule:absolute.month_day'};
+  parse.mockReturnValueOnce([implicit]).mockReturnValueOnce([resolved]);
+  const ctx = await build({action:'update', target_matches:[event(13,'판교')], utterance:'오후 4시'}, deps);
+  expect(parse).toHaveBeenLastCalledWith('2026년 12월 15일 오후 4시', expect.any(Object));
+  expect(ctx.parsed).toEqual([resolved]);
+});
