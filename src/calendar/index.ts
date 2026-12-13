@@ -9,6 +9,29 @@ export interface GoogleCalendarOptions {
   fetch?: typeof fetch;
 }
 
+/** Keep only a fixed diagnostic category, never Google's response text. */
+async function forbidden(response: Response): Promise<ToolFailure> {
+  const challenge = response.headers.get('WWW-Authenticate') ?? '';
+  const payload = await response.json<{
+    error?: { errors?: {reason?: string}[]; details?: {reason?: string}[] };
+  }>().catch(() => null);
+  const reasons = new Set<string>();
+  for (const group of [payload?.error?.errors, payload?.error?.details]) {
+    if (Array.isArray(group)) for (const item of group) if (item?.reason) reasons.add(item.reason);
+  }
+  const has = (...names: string[]) => names.some(name => reasons.has(name));
+  const failure = new ToolFailure('E_CALENDAR');
+  if (has('SERVICE_DISABLED', 'accessNotConfigured')) return Object.assign(failure, { reason: 'api_disabled' });
+  if (has('rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded', 'dailyLimitExceeded', 'RATE_LIMIT_EXCEEDED')) {
+    return Object.assign(failure, { reason: 'quota' });
+  }
+  if (has('ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'insufficientPermissions') ||
+      /\berror\s*=\s*"?insufficient_scope"?(?:\s|,|$)/i.test(challenge)) {
+    return Object.assign(failure, { reason: 'calendar_scope' });
+  }
+  return failure;
+}
+
 const zone = 'Asia/Seoul';
 const retryDelays = [300, 900];
 type When = { date?: string; dateTime?: string };
@@ -76,6 +99,7 @@ export function createGoogleCalendar(opts: GoogleCalendarOptions): CalendarPort 
       const response = await send(url.href, { method, headers, body: JSON.stringify(body) })
         .catch(() => { throw new ToolFailure('E_CALENDAR'); });
       if (response.ok) return response;
+      if (response.status === 403) throw await forbidden(response);
       await response.body?.cancel();
       if (response.status === 401) throw new ToolFailure('E_AUTH');
       if (response.status === 410 || response.status === 404) return response;

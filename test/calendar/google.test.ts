@@ -20,6 +20,7 @@ function mock(responses: unknown[], evalMode = false) {
       calls.push({ method: init?.method, url, body: JSON.parse(String(init?.body ?? '{}')) });
       const item = responses.shift();
       if (item === undefined) throw new Error('unexpected call');
+      if (item instanceof Response) return item;
       if (item instanceof Error) throw item;
       return typeof item === 'number' ? new Response(null, { status: item }) : Response.json(item);
     },
@@ -91,6 +92,31 @@ describe('Google Calendar A1', () => {
     expect(calls[5]!.body.status).toBe('confirmed');
     expect(calls[5]!.body).not.toHaveProperty('recurrence');
     expect(calls[7]!.body).not.toHaveProperty('id');
+  });
+
+  it.each([
+    ['ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'calendar_scope'],
+    ['insufficientPermissions', 'calendar_scope'],
+    ['SERVICE_DISABLED', 'api_disabled'],
+    ['accessNotConfigured', 'api_disabled'],
+    ['rateLimitExceeded', 'quota'],
+    ['userRateLimitExceeded', 'quota'],
+    ['forbiddenForNonOrganizer', undefined],
+    ['forbidden', undefined],
+  ])('403 %s는 원문 없이 분류하고 POST를 반복하지 않는다', async (reason, expected) => {
+    const group = reason.includes('_') ? 'details' : 'errors';
+    const response = Response.json({ error: { [group]: [{reason}], message: 'private input' } }, {status:403});
+    const {api,calls} = mock([response]);
+    const failure = await api.insert(draft).catch(e => e);
+    expect(failure.code).toBe('E_CALENDAR');
+    expect(failure.reason).toBe(expected);
+    expect(failure.message).toBe('E_CALENDAR');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('403 본문 없이 Bearer insufficient_scope를 반환하는 경우', async () => {
+    const {api} = mock([new Response(null, {status:403, headers:{'WWW-Authenticate':'Bearer error="insufficient_scope"'}})]);
+    await expect(api.get('id')).rejects.toMatchObject({code:'E_CALENDAR', reason:'calendar_scope'});
   });
 
   it.each([401, 403, 400])('오류 %i는 즉시 반환', async status => {
